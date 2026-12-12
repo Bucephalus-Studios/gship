@@ -35,3 +35,10 @@ include = ["gship*"]
 
 [tool.setuptools.package-data]
 gship = ["templates/*.toml"]
+
+# Only for developing gship, never installed for its users: pip install -e . --group test
+[dependency-groups]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

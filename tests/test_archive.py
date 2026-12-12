@@ -1,0 +1,42 @@
+"""The zips gship makes for itch.io and Game Jolt."""
+
+import zipfile
+
+from gship.archive import make_zip
+from helpers import GAME, ITCH, ship_context
+
+
+def permissions(info: zipfile.ZipInfo) -> int:
+    return (info.external_attr >> 16) & 0o777
+
+
+def test_files_sit_in_one_folder_named_with_the_release(tmp_path):
+    build = tmp_path / "build"
+    (build / "data").mkdir(parents=True)
+    (build / "mygame").write_text("the game", encoding="utf-8")
+    (build / "data" / "level1.dat").write_text("a level", encoding="utf-8")
+    zip_path = tmp_path / "out" / "MyGame.zip"
+    make_zip(build, zip_path, "MyGame Demo 1.2.0", ["mygame"])
+
+    with zipfile.ZipFile(zip_path) as archive:
+        entries = {info.filename: info for info in archive.infolist()}
+        assert set(entries) == {"MyGame Demo 1.2.0/mygame", "MyGame Demo 1.2.0/data/level1.dat"}
+        assert archive.read("MyGame Demo 1.2.0/data/level1.dat") == b"a level"
+    # Listed executables keep Unix "executable" permission, even when zipped on Windows
+    assert entries["MyGame Demo 1.2.0/mygame"].create_system == 3
+    assert permissions(entries["MyGame Demo 1.2.0/mygame"]) == 0o755
+    assert permissions(entries["MyGame Demo 1.2.0/data/level1.dat"]) & 0o111 == 0
+
+
+def test_each_platform_is_zipped_once_per_run(make_game):
+    ctx = ship_context(make_game(GAME + ITCH))
+    stale = ctx.config.work_dir / "zips" / "MyGame-Demo-1.1.0-Linux.zip"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("last run's zip", encoding="utf-8")
+
+    linux = ctx.zip_for("linux")
+    assert linux.name == "MyGame-Demo-1.2.0-Linux.zip"
+    assert not stale.exists()  # the previous run's zips are cleared
+    modified = linux.stat().st_mtime_ns
+    assert ctx.zip_for("linux") == linux  # asked again (e.g. by another store): the same zip, not remade
+    assert linux.stat().st_mtime_ns == modified
