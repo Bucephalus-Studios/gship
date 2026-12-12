@@ -20,7 +20,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .tools import ShipError, fail
+from .tools import ConfigError, ShipError
 
 CONFIG_NAME = "gship-config.toml"
 OVERRIDE_NAME = "gship-uploadTools-override.toml"
@@ -86,8 +86,9 @@ def config_path(given: Path | None) -> Path:
         return Path(os.environ["GSHIP_CONFIG"])
     found = find_config(Path.cwd())
     if not found:
-        fail(f"No {CONFIG_NAME} in this folder or the folders above it (up to the repo root). Run gship "
-             f"inside your game's folder, pass --config <file>, or make one with `gship init`.")
+        raise ConfigError(f"No {CONFIG_NAME} in this folder or the folders above it (up to the repo root). "
+                          "Run gship inside your game's folder, pass --config <file>, or make one with "
+                          "`gship init`.")
     return found
 
 
@@ -95,8 +96,10 @@ def read_toml(path: Path) -> dict:
     try:
         with open(path, "rb") as file:
             return tomllib.load(file)
+    except FileNotFoundError:
+        raise ConfigError(f"No file at {path}.")
     except tomllib.TOMLDecodeError as error:
-        fail(f"{path} isn't valid TOML: {error}")
+        raise ConfigError(f"{path} isn't valid TOML: {error}")
 
 
 def require(settings: dict, key: str, table: str):
@@ -123,17 +126,18 @@ def read_upload_tools(path: Path, stores: dict) -> dict:
     for key, table in read_toml(path).items():
         store = stores.get(key)
         if store is None or not isinstance(table, dict):
-            fail(f"{path} has [{key}], but it only holds upload tool settings, in the tables "
-                 f"{', '.join(f'[{known}]' for known in stores)}.")
+            raise ConfigError(f"{path} has [{key}], but it only holds upload tool settings, in the tables "
+                              f"{', '.join(f'[{known}]' for known in stores)}.")
         misplaced = [name for name in table if name not in upload_tool_keys(store)]
         if misplaced:
-            fail(f"{path} sets [{key}] {', '.join(misplaced)}, which belongs in the game's {CONFIG_NAME}. "
-                 f"Its upload tool settings for [{key}] are: {', '.join(upload_tool_keys(store))}.")
+            raise ConfigError(f"{path} sets [{key}] {', '.join(misplaced)}, which belongs in the game's "
+                              f"{CONFIG_NAME}. Its upload tool settings for [{key}] are: "
+                              f"{', '.join(upload_tool_keys(store))}.")
         settings[key] = {}
         for name, value in table.items():
             if name in store.upload_tool_paths:
                 if not isinstance(value, str):
-                    fail(f"[{key}] {name} in {path} should be a path in quotes.")
+                    raise ConfigError(f"[{key}] {name} in {path} should be a path in quotes.")
                 value = str((path.parent / Path(value).expanduser()).resolve())
             settings[key][name] = value
     return settings
@@ -142,7 +146,8 @@ def read_upload_tools(path: Path, stores: dict) -> dict:
 def manifest_location(path: Path, game: dict) -> Path:
     """Where the game's config says the build manifest is."""
     if not game.get("manifest"):
-        fail(f"[game] manifest isn't set in {path} - it's the build-manifest.json your build writes.")
+        raise ConfigError(f"[game] manifest isn't set in {path} - it's the build-manifest.json your build "
+                          "writes.")
     return (path.parent / game["manifest"]).resolve()
 
 
@@ -150,7 +155,7 @@ def load_config(path: Path, stores: dict) -> Config:
     """The game's config at `path`, with each store's upload tool settings from uploadTools.toml and the
     game's override of it. `stores` maps each store's table name to its Store class."""
     if not path.is_file():
-        fail(f"No game config at {path}. Make one with `gship init`.")
+        raise ConfigError(f"No game config at {path}. Make one with `gship init`.")
     path = path.resolve()
     settings = read_toml(path)
     upload_tools = read_upload_tools(upload_tools_path(), stores)
@@ -158,7 +163,7 @@ def load_config(path: Path, stores: dict) -> Config:
 
     game = settings.get("game", {})
     if not game.get("name"):
-        fail(f"[game] name isn't set in {path}.")
+        raise ConfigError(f"[game] name isn't set in {path}.")
     manifest_path = manifest_location(path, game)
 
     store_settings = {}
@@ -167,9 +172,10 @@ def load_config(path: Path, stores: dict) -> Config:
             continue
         misplaced = [name for name in table if key in stores and name in upload_tool_keys(stores[key])]
         if misplaced:
-            fail(f"[{key}] {', '.join(misplaced)} is set in {path}, but it's an upload tool setting, which must "
-                 f"never be committed. Put it in {UPLOAD_TOOLS_NAME} (`gship upload-tools` shows where) or, "
-                 f"for this game only, in {OVERRIDE_NAME} beside the config, git-ignored.")
+            raise ConfigError(f"[{key}] {', '.join(misplaced)} is set in {path}, but it's an upload tool "
+                              f"setting, which must never be committed. Put it in {UPLOAD_TOOLS_NAME} "
+                              "(`gship upload-tools` shows where) or, for this game only, in "
+                              f"{OVERRIDE_NAME} beside the config, git-ignored.")
         store_settings[key] = {**table, **upload_tools.get(key, {}), **override.get(key, {})}
 
     # Where gship writes what it makes (zips, Steam build scripts): beside the manifest by default

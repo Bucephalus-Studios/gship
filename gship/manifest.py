@@ -23,7 +23,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .tools import fail, warn
+from .tools import ManifestError, warn
 
 
 @dataclass(frozen=True)
@@ -52,16 +52,16 @@ def read_version_file(file: Path, pattern: str) -> str:
     there - its first group if it has one, e.g. r'config/version="(.*)"' for a Godot project.godot.
     """
     if not file.is_file():
-        fail(f"No version file at {file}.")
+        raise ManifestError(f"No version file at {file}.")
     try:
         match = re.search(pattern, file.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
     except re.error as error:
-        fail(f"The version pattern {pattern!r} isn't a valid regular expression: {error}")
+        raise ManifestError(f"The version pattern {pattern!r} isn't a valid regular expression: {error}")
     if not match:
-        fail(f"The version pattern {pattern!r} matches nothing in {file}.")
+        raise ManifestError(f"The version pattern {pattern!r} matches nothing in {file}.")
     version = (match.group(1) if match.groups() else match.group(0)).strip()
     if not version:
-        fail(f"The version pattern {pattern!r} matched an empty version in {file}.")
+        raise ManifestError(f"The version pattern {pattern!r} matched an empty version in {file}.")
     return version
 
 
@@ -89,15 +89,15 @@ def write_manifest(path: Path, version: str, builds: dict, stage: str = "", comm
     "built_at" is now.
     """
     if not str(version).strip():
-        fail("The build manifest needs a version.")
+        raise ManifestError("The build manifest needs a version.")
     if not builds:
-        fail("The build manifest needs at least one build.")
+        raise ManifestError("The build manifest needs at least one build.")
 
     relative_builds = {}
     for platform, folder in builds.items():
         build_dir = Path(folder).resolve()
         if not build_dir.is_dir() or not any(build_dir.iterdir()):
-            fail(f"The {platform} build folder {build_dir} is missing or empty.")
+            raise ManifestError(f"The {platform} build folder {build_dir} is missing or empty.")
         try:
             relative_builds[platform] = Path(os.path.relpath(build_dir, path.resolve().parent)).as_posix()
         except ValueError:
@@ -115,22 +115,24 @@ def write_manifest(path: Path, version: str, builds: dict, stage: str = "", comm
 
 def load_manifest(path: Path) -> Manifest:
     if not path.is_file():
-        fail(f"No build manifest at {path}. Build the game first - your build writes it when it succeeds.")
+        raise ManifestError(f"No build manifest at {path}. Build the game first - your build writes it when "
+                            "it succeeds.")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
-        fail(f"{path} isn't valid JSON: {error}")
+        raise ManifestError(f"{path} isn't valid JSON: {error}")
 
     if not data.get("version"):
-        fail(f"{path} has no \"version\".")
+        raise ManifestError(f"{path} has no \"version\".")
     if not data.get("builds"):
-        fail(f"{path} lists no \"builds\".")
+        raise ManifestError(f"{path} lists no \"builds\".")
 
     builds = {}
     for platform, folder in data["builds"].items():
         build_dir = (path.parent / folder).resolve()
         if not build_dir.is_dir() or not any(build_dir.iterdir()):
-            fail(f"The {platform} build folder {build_dir} is missing or empty. Build the game again.")
+            raise ManifestError(f"The {platform} build folder {build_dir} is missing or empty. "
+                                "Build the game again.")
         builds[platform] = build_dir
 
     return Manifest(path=path, version=str(data["version"]), stage=data.get("stage") or "", builds=builds,

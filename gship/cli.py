@@ -21,7 +21,7 @@ from .config import (CONFIG_NAME, OVERRIDE_NAME, config_path, find_config, load_
 from .context import ShipContext
 from .manifest import load_manifest, read_version_file, write_manifest
 from .stores import STORES
-from .tools import ShipError, confirm, fail, section
+from .tools import ConfigError, GshipError, ShipError, confirm, section
 
 
 def template(name: str) -> str:
@@ -40,7 +40,7 @@ def installed_version() -> str:
 def init_command(args: argparse.Namespace) -> None:
     path = args.folder.resolve() / CONFIG_NAME
     if path.exists():
-        fail(f"{path} already exists.")
+        raise GshipError(f"{path} already exists.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(template(CONFIG_NAME), encoding="utf-8")
     print(f"Made {path}")
@@ -84,12 +84,12 @@ def manifest_command(args: argparse.Namespace) -> None:
     for build in args.build:
         platform, separator, folder = build.partition("=")
         if not separator or not platform or not folder:
-            fail(f"--build {build!r} should be PLATFORM=FOLDER, e.g. linux=export/linux.")
+            raise GshipError(f"--build {build!r} should be PLATFORM=FOLDER, e.g. linux=export/linux.")
         builds[platform] = Path(folder)
 
     if args.version_file:
         if not args.version_pattern:
-            fail("--version-file needs --version-pattern, saying where in the file the version is.")
+            raise GshipError("--version-file needs --version-pattern, saying where in the file the version is.")
         version = read_version_file(args.version_file, args.version_pattern)
     else:
         version = args.version
@@ -114,19 +114,20 @@ def ship_command(args: argparse.Namespace) -> None:
     platforms = tuple(args.platforms or manifest.builds)
     unbuilt = [platform for platform in platforms if platform not in manifest.builds]
     if unbuilt:
-        fail(f"The build manifest has no {', '.join(unbuilt)} build. It has: {', '.join(manifest.builds)}.")
+        raise GshipError(f"The build manifest has no {', '.join(unbuilt)} build. "
+                         f"It has: {', '.join(manifest.builds)}.")
     ctx = ShipContext(config, manifest, platforms, args.allow_partial)
 
     unknown = [key for key in config.stores if key not in STORES]
     if unknown:
-        fail(f"Unknown store tables in {config.path.name}: {', '.join(unknown)}. "
-             f"gship knows: {', '.join(STORES)}.")
+        raise ConfigError(f"Unknown store tables in {config.path.name}: {', '.join(unknown)}. "
+                          f"gship knows: {', '.join(STORES)}.")
     unconfigured = [key for key in args.stores or () if key not in config.stores]
     if unconfigured:
-        fail(f"{config.path.name} has no [{'], ['.join(unconfigured)}] table.")
+        raise ConfigError(f"{config.path.name} has no [{'], ['.join(unconfigured)}] table.")
     stores = [store() for key, store in STORES.items() if key in (args.stores or config.stores)]
     if not stores:
-        fail(f"{config.path.name} has no store tables, e.g. [steam] or [itch].")
+        raise ConfigError(f"{config.path.name} has no store tables, e.g. [steam] or [itch].")
 
     # ── Check every store before uploading anything ───────────────────────────
     print()
@@ -149,7 +150,7 @@ def ship_command(args: argparse.Namespace) -> None:
         print("\n".join(plan))
 
     if not ready:
-        fail("Nothing to ship - fix the problems above.")
+        raise GshipError("Nothing to ship - fix the problems above.")
     print()
     question = f"Ship to {', '.join(store.title for store in ready)}?"
     if problems:
@@ -227,5 +228,12 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # Print each line as it's written, so gship's output stays in order with the store tools it runs
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     args = parse_arguments(argv)
-    args.handler(args)
+    try:
+        args.handler(args)
+    except GshipError as error:
+        print(f"\nError: {error}", file=sys.stderr)
+        sys.exit(1)
