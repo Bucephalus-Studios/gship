@@ -1,0 +1,47 @@
+# Your game's gship config: what the game is, where its build manifest is, and its ids on each
+# store. Fill it in and commit it. gship finds it from this folder or any folder inside it.
+#
+# Paths are relative to this file. Leave out the table of any store you don't ship to:
+# `gship ship` ships to every store that has one.
+#
+# Upload tool paths and API keys never go here. They go in gship's own uploadTools.toml, shared by
+# all your games (`gship upload-tools` shows where it is). To change one for this game only, put
+# it in gship-uploadTools-override.toml beside this file, and git-ignore that file.
+
+[game]
+name = "MyGame"
+# Written by your build each time it succeeds: the version, stage and build folders
+# (`gship manifest`, see README.md)
+manifest = "release/build-manifest.json"
+# Optional: where gship writes zips and Steam build scripts (default: "gship" beside the
+# manifest). Git-ignore it.
+# work_dir = "release/gship"
+# Optional: per platform, files in the build that must stay executable (paths inside the build folder)
+executables = { linux = ["mygame", "launch.sh"] }
+
+[steam]
+app_id = "1234560"
+# The Steamworks account that uploads; its password is asked for by steamcmd, never stored here
+user = "my_steam_account"
+# Platform -> depot. Every depot must be shipped together (see README.md)
+depots = { windows = "1234561", linux = "1234562" }
+# Optional: files never uploaded
+exclude = ["*.pdb"]
+
+[itch]
+project = "myname/mygame"
+# Platform -> channel. A channel named with "windows", "linux" or "osx" is tagged with that platform.
+channels = { windows = "windows", linux = "linux" }
+# Optional: push zips gship makes (default), or false to push the build folders as they are
+zip = true
+
+[gog]
+# Platform -> project file made with GOG's Build Creator
+project_files = { windows = "gog/windows.json", linux = "gog/linux.json" }
+# Optional: a private branch to publish to (GOG won't let tools publish to Master)
+# branch = "testing"
+
+[gamejolt]
+# From the URL of the package's page on Game Jolt's dashboard
+game_id = "123456"
+package_id = "654321"

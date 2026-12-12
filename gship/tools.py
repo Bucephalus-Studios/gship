@@ -1,0 +1,56 @@
+"""Small helpers shared by every part of gship: messages, prompts, and finding store tools."""
+
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import NoReturn
+
+IS_WINDOWS = sys.platform == "win32"
+
+# Print each line as it's written, so gship's output stays in order with the tools it runs.
+sys.stdout.reconfigure(line_buffering=True)
+
+
+class ShipError(Exception):
+    """A store can't be shipped to: something's missing from the config, a tool isn't installed, or an
+    upload failed. The message says what to do about it."""
+
+
+def fail(message: str) -> NoReturn:
+    """Prints an error and stops."""
+    print(f"\nError: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def warn(message: str) -> None:
+    print(f"Warning: {message}", file=sys.stderr)
+
+
+def section(title: str) -> None:
+    print()
+    print(f"==================== {title} ====================")
+
+
+def confirm(question: str) -> bool:
+    """Asks a y/N question. Anything but "y" means no."""
+    return input(f"{question} (y/N) ").strip().lower() == "y"
+
+
+def find_program(description: str, configured: str | None, env_var: str, path_names: tuple) -> Path:
+    """
+    Finds a store's tool from, in order: the GSHIP_* environment variable, the path set in
+    uploadTools.toml (or the game's override of it), then the PATH. Raises ShipError saying how to point at it.
+    """
+    program = (os.environ.get(env_var) or configured
+               or next(filter(None, map(shutil.which, path_names)), None))
+    if not program or not Path(program).is_file():
+        raise ShipError(f"{description} not found. Set its path in uploadTools.toml (`gship upload-tools` "
+                        f"shows where it is), set {env_var}, or put {path_names[0]} on your PATH.")
+    return Path(program)
+
+
+def tool_environment(variables: dict) -> dict:
+    """This process's environment plus `variables`, skipping unset ones - for handing a store tool a
+    secret without putting it on the command line, where other users of the machine could see it."""
+    return {**os.environ, **{name: value for name, value in variables.items() if value}}
