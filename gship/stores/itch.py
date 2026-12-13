@@ -12,7 +12,7 @@ is called. TODO: if butler or itch.io adds a way to set a pushed upload's filena
 
 from pathlib import Path
 
-from ..config import require
+from ..config import TEXT, TEXT_PER_PLATFORM, TRUE_OR_FALSE, Setting
 from ..context import ShipContext
 from ..tools import IS_WINDOWS, ShipError, ToolCommand, find_program, warn
 from .base import Store, platforms_for
@@ -22,17 +22,23 @@ class Itch(Store):
     key = "itch"
     title = "itch.io"
     tool = "butler"
+    config_settings = {
+        "project": Setting(TEXT, 'project = "myname/mygame"', required=True),
+        "channels": Setting(TEXT_PER_PLATFORM, 'channels = { windows = "windows", linux = "linux" }',
+                            required=True),
+        "zip": Setting(TRUE_OR_FALSE, "zip = true"),
+    }
     upload_tool_paths = ("butler",)
     # Optional: an API key instead of "butler login", e.g. on a build server
     upload_tool_secrets = ("api_key",)
 
     def find_tool(self, settings: dict) -> Path:
-        return find_program("butler", settings.get("butler"), "GSHIP_BUTLER", ("butler",))
+        return find_program("butler", settings.get("butler"), "[itch] butler", "GSHIP_BUTLER", ("butler",))
 
     def prepare(self, ctx: ShipContext) -> list:
-        settings = ctx.config.store(self.key)
-        self.project = require(settings, "project", self.key)
-        self.channels = require(settings, "channels", self.key)
+        settings = self.read_settings(ctx)
+        self.project = settings["project"]
+        self.channels = settings["channels"]
         self.zip = settings.get("zip", True)
         self.api_key = settings.get("api_key")
         self.butler = self.find_tool(settings)

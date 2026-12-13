@@ -1,6 +1,6 @@
 """
 Steam, with steamcmd from the Steamworks SDK. gship writes the SteamPipe build scripts (.vdf) itself
-from config.toml, uploads, and leaves the build NOT live: set it live on the Steamworks Builds page.
+from the game's config, uploads, and leaves the build NOT live: set it live on the Steamworks Builds page.
 
 A Steam build holds every platform's depot at once, and setting it live switches every platform on that
 branch to it - so a build missing a platform would leave that platform's players with nothing. gship
@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from .. import tools
-from ..config import require
+from ..config import ID, ID_PER_PLATFORM, TEXT, TEXT_LIST, Setting
 from ..context import ShipContext
 from ..tools import ShipError, ToolCommand, find_program
 from .base import Store, platforms_for
@@ -34,20 +34,26 @@ class Steam(Store):
     key = "steam"
     title = "Steam"
     tool = "steamcmd"
+    config_settings = {
+        "app_id": Setting(ID, 'app_id = "1234560"', required=True),
+        "user": Setting(TEXT, 'user = "my_steam_account"', required=True),
+        "depots": Setting(ID_PER_PLATFORM, 'depots = { windows = "1234561", linux = "1234562" }', required=True),
+        "exclude": Setting(TEXT_LIST, 'exclude = ["*.pdb"]'),
+    }
     upload_tool_paths = ("sdk",)
 
     def find_tool(self, settings: dict) -> Path:
         sdk = settings.get("sdk")
         in_sdk = STEAMCMD_IN_SDK.get(sys.platform, LINUX_STEAMCMD_IN_SDK)
         configured = str(Path(sdk) / "tools" / "ContentBuilder" / in_sdk) if sdk else None
-        return find_program("steamcmd (from the Steamworks SDK)", configured, "GSHIP_STEAMCMD",
+        return find_program("steamcmd (from the Steamworks SDK)", configured, "[steam] sdk", "GSHIP_STEAMCMD",
                             ("steamcmd",))
 
     def prepare(self, ctx: ShipContext) -> list:
-        settings = ctx.config.store(self.key)
-        self.app_id = str(require(settings, "app_id", self.key))
-        self.user = require(settings, "user", self.key)
-        self.depots = {platform: str(depot) for platform, depot in require(settings, "depots", self.key).items()}
+        settings = self.read_settings(ctx)
+        self.app_id = str(settings["app_id"])
+        self.user = settings["user"]
+        self.depots = {platform: str(depot) for platform, depot in settings["depots"].items()}
         self.exclude = settings.get("exclude", [])
         self.steamcmd = self.find_tool(settings)
 

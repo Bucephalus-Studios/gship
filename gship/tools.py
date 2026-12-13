@@ -76,17 +76,42 @@ def run_tool(command: ToolCommand) -> bool:
     return subprocess.run(arguments, env=tool_environment(command.secrets)).returncode == 0
 
 
-def find_program(description: str, configured: str | None, env_var: str, path_names: tuple) -> Path:
+class ToolNotFound(ShipError):
+    """A store's tool isn't where gship looked. `brief` says what's wrong in a few words, for
+    `gship upload-tools`' list; the message also says how to fix it."""
+
+    def __init__(self, message: str, brief: str):
+        super().__init__(message)
+        self.brief = brief
+
+
+def find_program(description: str, configured: str | None, setting: str, env_var: str,
+                 path_names: tuple) -> Path:
     """
-    Finds a store's tool from, in order: the GSHIP_* environment variable, the path set in
-    uploadTools.toml (or the game's override of it), then the PATH. Raises ShipError saying how to point at it.
+    Finds a store's tool from, in order: the GSHIP_* environment variable, the path from `setting` (e.g.
+    "[itch] butler") in uploadTools.toml or the game's override of it, then the PATH. Raises ToolNotFound
+    saying where it looked and how to point gship at it.
     """
-    program = (os.environ.get(env_var) or configured
-               or next(filter(None, map(shutil.which, path_names)), None))
-    if not program or not Path(program).is_file():
-        raise ShipError(f"{description} not found. Set its path in uploadTools.toml (`gship upload-tools` "
-                        f"shows where it is), set {env_var}, or put {path_names[0]} on your PATH.")
-    return Path(program)
+    if os.environ.get(env_var):
+        program, source = Path(os.environ[env_var]), env_var
+    elif configured:
+        program, source = Path(configured), setting
+    else:
+        found = next(filter(None, map(shutil.which, path_names)), None)
+        if not found:
+            raise ToolNotFound(f"{description} not found. Set {setting} in uploadTools.toml (`gship upload-tools` "
+                               f"shows where it is) or {env_var}, or put {path_names[0]} on your PATH.",
+                               f"not found - set {setting} or {env_var}, or put {path_names[0]} on your PATH")
+        program, source = Path(found), "your PATH"
+
+    if not program.is_file():
+        where = "uploadTools.toml or this game's override of it" if source == setting else "your environment"
+        raise ToolNotFound(f"{description} isn't at {program}, where {source} points. Fix {source} in {where}.",
+                           f"not at {program}, where {source} points")
+    if not IS_WINDOWS and not os.access(program, os.X_OK):
+        raise ToolNotFound(f"{program} ({description}) isn't executable. Fix it with: chmod +x '{program}'",
+                           f"{program} isn't executable - fix it with: chmod +x '{program}'")
+    return program
 
 
 def tool_environment(variables: dict) -> dict:

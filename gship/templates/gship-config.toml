@@ -51,3 +51,5 @@ project_files = { windows = "gog/windows.json", linux = "gog/linux.json" }
 # From the URL of the package's page on Game Jolt's dashboard
 game_id = "123456"
 package_id = "654321"
+# Optional: only these platforms go to Game Jolt (default: every platform being shipped)
+# platforms = ["windows", "linux"]

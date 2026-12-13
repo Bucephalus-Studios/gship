@@ -3,8 +3,9 @@
 from pathlib import Path
 
 from .. import tools
+from ..config import missing_message, missing_settings
 from ..context import ShipContext
-from ..tools import ShipError, ToolCommand
+from ..tools import ShipError
 
 
 class Store:
@@ -19,6 +20,8 @@ class Store:
     key = ""    # its table in gship-config.toml and uploadTools.toml, e.g. "steam"
     title = ""  # e.g. "Steam"
     tool = ""   # its upload tool, e.g. "steamcmd"
+    # Its settings in the game's config: name -> config.Setting (what it must be, and if it's required)
+    config_settings = {}
     # Its settings that go in uploadTools.toml (or a game's override of it), never in the game's config:
     # paths to its tool, and keys the tool signs in with
     upload_tool_paths = ()
@@ -30,6 +33,15 @@ class Store:
         """Its upload tool, from the store's settings or the environment. Raises ShipError saying how to
         point gship at it."""
         raise NotImplementedError
+
+    def read_settings(self, ctx: ShipContext) -> dict:
+        """The store's settings, once its required ones are known to be set. (load_config has already
+        checked each is the right kind of value.) Raises ShipError naming any that aren't set."""
+        settings = ctx.config.store(self.key)
+        missing = missing_settings(settings, self.config_settings)
+        if missing:
+            raise ShipError(missing_message(self.key, self.config_settings, missing))
+        return settings
 
     def prepare(self, ctx: ShipContext) -> list:
         """Checks the store can be shipped to and returns the lines describing what will be uploaded.

@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from gship import ConfigError, ShipError
+from gship import ConfigError
 from gship.config import (CONFIG_NAME, OVERRIDE_NAME, config_path, find_config, gship_home, load_config,
-                          read_toml, require)
+                          read_toml)
 from gship.stores import STORES
 from helpers import GAME, ITCH, STEAM
 
@@ -88,11 +88,48 @@ def test_load_a_missing_config(tmp_path):
         read_toml(tmp_path / "missing.toml")
 
 
-def test_require(tmp_path):
-    assert require({"app_id": "123"}, "app_id", "steam") == "123"
-    for settings in ({}, {"app_id": ""}, {"app_id": []}):
-        with pytest.raises(ShipError, match=r"\[steam\] app_id isn't set"):
-            require(settings, "app_id", "steam")
+# ── Checking it ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text, problem", [
+    # Each says what the setting should be, and shows one written right
+    (GAME + '[steam]\ndepots = "1234561"\n',
+     r"\[steam\] depots .* should be a table with an id for each platform, e\.g\. depots = \{ windows"),
+    (GAME + '[itch]\nchannels = "linux"\n', r"\[itch\] channels .* should be a table with text for each"),
+    (GAME + "[itch]\nzip = \"yes\"\n", r"\[itch\] zip .* should be true or false"),
+    (GAME + "[steam]\nexclude = \"*.pdb\"\n", r"\[steam\] exclude .* should be a list of text"),
+    (GAME + "[steam]\napp_id = true\n", r"\[steam\] app_id .* should be an id"),
+    (GAME.replace('name = "MyGame"', "name = 5"), r"\[game\] name .* should be text in quotes"),
+    (GAME.replace('{ linux = ["mygame"] }', '["mygame"]'), r"\[game\] executables .* should be a table"),
+    ('name = "MyGame"\n' + GAME, r"name in .* should be under a table"),
+    (GAME + '[stean]\napp_id = "1"\n', r"Unknown tables in .*: \[stean\]\. gship knows: \[game\], \[ship\], \[steam\]"),
+])
+def test_config_mistakes(tmp_path, text, problem):
+    with pytest.raises(ConfigError, match=problem):
+        load_config(write(tmp_path / CONFIG_NAME, text), STORES)
+
+
+def test_ids_may_be_numbers(tmp_path):
+    text = GAME + "[steam]\napp_id = 1234560\nuser = \"me\"\ndepots = { windows = 1234561 }\n"
+    assert load_config(write(tmp_path / CONFIG_NAME, text), STORES).store("steam")["app_id"] == 1234560
+
+
+def test_unknown_settings_are_warned_about(tmp_path, capsys):
+    text = GAME.replace("[game]\n", '[game]\nnmae = "x"\n') + STEAM + 'exlude = ["*.log"]\n'
+    load_config(write(tmp_path / CONFIG_NAME, text), STORES)
+    warnings = capsys.readouterr().err
+    assert "sets [game] nmae, which gship doesn't use - is it misspelled?" in warnings
+    assert "sets [steam] exlude" in warnings and "[steam] settings: app_id, user, depots, exclude" in warnings
+
+
+def test_known_settings_raise_no_warnings(tmp_path, capsys):
+    load_config(write(tmp_path / CONFIG_NAME, GAME + STEAM + ITCH + '[ship]\nstores = ["itch"]\n'), STORES)
+    assert capsys.readouterr().err == ""
+
+
+def test_executables_are_written_as_in_the_zip(tmp_path):
+    text = GAME.replace('["mygame"]', r'["./mygame", "bin\\tool.sh", "launch.sh"]')
+    config = load_config(write(tmp_path / CONFIG_NAME, text), STORES)
+    assert config.executables == {"linux": ["mygame", "bin/tool.sh", "launch.sh"]}
 
 
 # ── uploadTools.toml and the game's override of it ────────────────────────────
@@ -126,6 +163,7 @@ def test_an_upload_tool_setting_in_the_game_config_is_refused(tmp_path):
     ('[steam]\napp_id = "1"\n', r"sets \[steam\] app_id, which belongs in the game's"),
     ('[epic]\nsdk = "x"\n', r"has \[epic\], but it only holds upload tool settings"),
     ("[itch]\nbutler = 5\n", "should be a path in quotes"),
+    ("[itch]\napi_key = 5\n", "should be text in quotes"),
 ])
 def test_upload_tools_problems(tmp_path, upload_tools, text, problem):
     upload_tools(text)

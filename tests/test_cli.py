@@ -46,6 +46,9 @@ def test_upload_tools_makes_its_file_and_lists_the_tools(tmp_path, capsys):
     assert f"Made {path}" in output
     for store in STORES.values():
         assert f"{store.title} ({store.tool}):" in output
+    # One short line per tool it can't find
+    assert "  itch.io (butler): not found - set [itch] butler or GSHIP_BUTLER, or put butler on your PATH\n" \
+        in output
 
 
 # ── gship manifest ────────────────────────────────────────────────────────────
@@ -131,7 +134,8 @@ def test_ship_only_some_stores_and_platforms(make_game, fake_tools, monkeypatch)
 
 @pytest.mark.parametrize("config, arguments, problem", [
     (GAME + ITCH, ["--platforms", "macos"], "has no macos build"),
-    (GAME + ITCH + "[epic]\nid = 1\n", [], "Unknown store tables"),
+    (GAME + ITCH + "[epic]\nid = 1\n", [], "Unknown tables"),
+    (GAME.replace('["mygame"]', '["MyGame.x86_64"]') + ITCH, [], "lists MyGame.x86_64 for linux, but there's no"),
     (GAME + ITCH, ["--stores", "steam"], r"has no [steam] table"),
     (GAME, [], "has no store tables"),
 ])
@@ -140,6 +144,14 @@ def test_ship_problems(make_game, fake_tools, monkeypatch, capsys, config, argum
     fails(["ship", *arguments])
     assert problem in capsys.readouterr().err
     assert fake_tools.calls() == []
+
+
+def test_a_config_mistake_comes_before_a_missing_manifest(make_game, monkeypatch, capsys):
+    root = make_game(GAME + '[itch]\nchannels = "linux"\n')
+    (root / "release" / "build-manifest.json").unlink()  # not built yet
+    monkeypatch.chdir(root)
+    fails(["ship"])
+    assert "[itch] channels" in capsys.readouterr().err
 
 
 def test_nothing_to_ship(make_game, monkeypatch, capsys):

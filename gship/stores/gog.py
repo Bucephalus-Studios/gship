@@ -9,7 +9,7 @@ Pipeline Builder can't publish to Master or any other public branch - publish on
 
 from pathlib import Path
 
-from ..config import require
+from ..config import TEXT, TEXT_PER_PLATFORM, Setting
 from ..context import ShipContext
 from ..tools import ShipError, ToolCommand, find_program
 from .base import Store, platforms_for
@@ -19,17 +19,22 @@ class Gog(Store):
     key = "gog"
     title = "GOG"
     tool = "Pipeline Builder"
+    config_settings = {
+        "project_files": Setting(TEXT_PER_PLATFORM, 'project_files = { windows = "gog/windows.json" }',
+                                 required=True),
+        "branch": Setting(TEXT, 'branch = "testing"'),
+    }
     upload_tool_paths = ("pipeline_builder",)
     experimental = True
 
     def find_tool(self, settings: dict) -> Path:
-        return find_program("GOG Pipeline Builder", settings.get("pipeline_builder"),
+        return find_program("GOG Pipeline Builder", settings.get("pipeline_builder"), "[gog] pipeline_builder",
                             "GSHIP_GOG_PIPELINE_BUILDER",
                             ("GOGGalaxyPipelineBuilder", "GOGGalaxyPipelineBuilder.exe"))
 
     def prepare(self, ctx: ShipContext) -> list:
-        settings = ctx.config.store(self.key)
-        project_files = require(settings, "project_files", self.key)
+        settings = self.read_settings(ctx)
+        project_files = settings["project_files"]
         self.branch = settings.get("branch")
         self.pipeline_builder = self.find_tool(settings)
 

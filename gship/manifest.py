@@ -116,8 +116,8 @@ def write_manifest(path: Path, version: str, builds: dict, stage: str = "", comm
 
 def load_manifest(path: Path) -> Manifest:
     if not path.is_file():
-        raise ManifestError(f"No build manifest at {path}. Build the game first - your build writes it when "
-                            "it succeeds.")
+        raise ManifestError(f"No build manifest at {path}, where [game] manifest in the game's config points. "
+                            "Build the game first - your build writes it when it succeeds (`gship manifest`).")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:

@@ -114,6 +114,7 @@ def test_steam_finds_steamcmd_in_the_sdk(tmp_path, monkeypatch, platform, in_sdk
     steamcmd = tmp_path / "sdk" / "tools" / "ContentBuilder" / in_sdk
     steamcmd.parent.mkdir(parents=True)
     steamcmd.touch()
+    steamcmd.chmod(0o755)
     assert Steam().find_tool({"sdk": str(tmp_path / "sdk")}) == steamcmd
 
 
@@ -204,3 +205,29 @@ def test_game_jolt_ship(make_game, fake_tools, upload_tools):
         assert call["args"][:6] == ["--game", "111", "--package", "222", "--release", "1.2.0"]
         assert call["args"][6].endswith(f"MyGame-Demo-1.2.0-{platform}.zip")
         assert call["env"]["GJPUSH_TOKEN"] == "secret-token"
+
+
+def test_game_jolt_can_take_only_some_platforms(make_game, fake_tools):
+    ctx = ship_context(make_game(GAME + GAMEJOLT + 'platforms = ["windows"]\n', platforms=("windows", "linux", "web")))
+    game_jolt = GameJolt()
+    plan = game_jolt.prepare(ctx)
+    assert "  (no entry for web - skipped)" in plan
+    game_jolt.ship(ctx)
+    assert [call["args"][6].rsplit("-", 1)[1] for call in fake_tools.calls("gjpush")] == ["Windows.zip"]
+
+
+# ── Every store ───────────────────────────────────────────────────────────────
+
+def test_a_store_says_which_required_settings_arent_set(make_game, fake_tools):
+    ctx = ship_context(make_game(GAME + '[steam]\nuser = "builder"\n'))
+    with pytest.raises(ShipError, match=r"\[steam\] app_id, depots aren't set in gship-config.toml, e\.g\. "
+                                        r'app_id = "1234560"; depots = \{'):
+        Steam().prepare(ctx)
+
+
+def test_every_store_setting_has_an_example_that_passes_its_own_check():
+    import tomllib
+    for store in (Steam, Itch, Gog, GameJolt):
+        for name, setting in store.config_settings.items():
+            value = tomllib.loads(setting.example)[name]
+            assert setting.kind.check(value), f"[{store.key}] {name}: {setting.example}"

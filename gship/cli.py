@@ -23,7 +23,7 @@ from .config import (CONFIG_NAME, OVERRIDE_NAME, config_path, find_config, load_
 from .context import ShipContext
 from .manifest import load_manifest, read_version_file, write_manifest
 from .stores import STORES
-from .tools import ConfigError, GshipError, ShipError, confirm, section
+from .tools import ConfigError, GshipError, ShipError, ToolNotFound, confirm, section
 
 
 def template(name: str) -> str:
@@ -75,8 +75,8 @@ def upload_tools_command(args: argparse.Namespace) -> None:
     for key, store in STORES.items():
         try:
             print(f"  {store.title} ({store.tool}): {store().find_tool(settings.get(key, {}))}")
-        except ShipError as error:
-            print(f"  {store.title} ({store.tool}): {error}")
+        except ToolNotFound as error:
+            print(f"  {store.title} ({store.tool}): {error.brief}")
 
 
 # ── gship manifest ────────────────────────────────────────────────────────────
@@ -120,11 +120,14 @@ def ship_command(args: argparse.Namespace) -> None:
         raise GshipError(f"The build manifest has no {', '.join(unbuilt)} build. "
                          f"It has: {', '.join(manifest.builds)}.")
     ctx = ShipContext(config, manifest, platforms, args.allow_partial)
+    for platform in platforms:
+        build = manifest.builds[platform]
+        absent = [name for name in config.executables.get(platform, []) if not (build / name).is_file()]
+        if absent:
+            raise ConfigError(f"[game] executables in {config.path.name} lists {', '.join(absent)} for "
+                              f"{platform}, but there's no such file in the {platform} build ({build}). They're "
+                              "paths inside the build folder, e.g. executables = { linux = [\"mygame\"] }")
 
-    unknown = [key for key in config.stores if key not in STORES]
-    if unknown:
-        raise ConfigError(f"Unknown store tables in {config.path.name}: {', '.join(unknown)}. "
-                          f"gship knows: {', '.join(STORES)}.")
     unconfigured = [key for key in args.stores or () if key not in config.stores]
     if unconfigured:
         raise ConfigError(f"{config.path.name} has no [{'], ['.join(unconfigured)}] table.")

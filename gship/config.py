@@ -12,19 +12,112 @@ Finds and reads gship's three settings files:
 A store's settings are its table from the game's config plus its upload tool settings, the override's
 beating uploadTools.toml's. Each kind of setting belongs in only one kind of file, so a misplaced one is
 an error rather than silently applied.
+
+Every table's settings are listed once, with what each must be (GAME_SETTINGS, SHIP_SETTINGS, and each
+store's config_settings). The game's config is checked against those lists when it's loaded - before the
+build manifest is read - so a mistake in it is reported first, and a setting gship doesn't know (most
+likely a typo) is warned about rather than silently ignored.
 """
 
 import os
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import PurePosixPath, Path
 
-from .tools import ConfigError, ShipError
+from .tools import ConfigError, warn
 
 CONFIG_NAME = "gship-config.toml"
 OVERRIDE_NAME = "gship-uploadTools-override.toml"
 UPLOAD_TOOLS_NAME = "uploadTools.toml"
+
+
+# ── What each setting must be ─────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class Kind:
+    """A kind of value a setting holds, e.g. text, or a table with an id per platform."""
+    description: str
+    check: Callable
+
+
+def is_id(value) -> bool:
+    """Store ids may be written as text or as a number."""
+    return isinstance(value, (str, int)) and not isinstance(value, bool)
+
+
+def is_text(value) -> bool:
+    return isinstance(value, str)
+
+
+def is_text_list(value) -> bool:
+    return isinstance(value, list) and all(map(is_text, value))
+
+
+TEXT = Kind("text in quotes", is_text)
+ID = Kind("an id", is_id)
+TRUE_OR_FALSE = Kind("true or false", lambda value: isinstance(value, bool))
+TEXT_LIST = Kind("a list of text", is_text_list)
+ID_PER_PLATFORM = Kind("a table with an id for each platform",
+                       lambda value: isinstance(value, dict) and all(map(is_id, value.values())))
+TEXT_PER_PLATFORM = Kind("a table with text for each platform",
+                         lambda value: isinstance(value, dict) and all(map(is_text, value.values())))
+TEXT_LIST_PER_PLATFORM = Kind("a table with a list of text for each platform",
+                              lambda value: isinstance(value, dict) and all(map(is_text_list, value.values())))
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One setting of a table in the game's config."""
+    kind: Kind
+    example: str  # the setting as it's written in the config, for messages
+    required: bool = False
+
+
+GAME_SETTINGS = {
+    "name": Setting(TEXT, 'name = "MyGame"', required=True),
+    "manifest": Setting(TEXT, 'manifest = "release/build-manifest.json"', required=True),
+    "work_dir": Setting(TEXT, 'work_dir = "release/gship"'),
+    "executables": Setting(TEXT_LIST_PER_PLATFORM, 'executables = { linux = ["mygame"] }'),
+}
+SHIP_SETTINGS = {
+    "stores": Setting(TEXT_LIST, 'stores = ["steam", "itch"]'),
+    "platforms": Setting(TEXT_LIST, 'platforms = ["windows", "linux"]'),
+}
+
+
+def unset(value) -> bool:
+    return value in (None, "", {}, [])
+
+
+def missing_settings(table: dict, known: dict) -> list:
+    """The required settings `table` doesn't set."""
+    return [name for name, setting in known.items() if setting.required and unset(table.get(name))]
+
+
+def missing_message(table_name: str, known: dict, missing: list) -> str:
+    """Says which required settings aren't set, and how they're written."""
+    examples = "; ".join(known[name].example for name in missing)
+    names = ", ".join(missing)
+    return f"[{table_name}] {names} {'is' if len(missing) == 1 else 'are'}n't set in {CONFIG_NAME}, e.g. {examples}"
+
+
+def check_table(path: Path, table_name: str, table: dict, known: dict, elsewhere: tuple = ()) -> None:
+    """
+    Checks each setting of a table in the game's config against `known`, what its settings must be: one of
+    the wrong kind is an error, and one gship doesn't know is warned about. `elsewhere` are its settings
+    that belong in another file, which the caller reports.
+    """
+    for name, value in table.items():
+        setting = known.get(name)
+        if setting is None:
+            if name not in elsewhere:
+                warn(f"{path.name} sets [{table_name}] {name}, which gship doesn't use - is it misspelled? "
+                     f"[{table_name}] settings: {', '.join(known)}.")
+        elif not setting.kind.check(value):
+            raise ConfigError(f"[{table_name}] {name} in {path} should be {setting.kind.description}, e.g. "
+                              f"{setting.example}")
 
 
 @dataclass
@@ -105,14 +198,6 @@ def read_toml(path: Path) -> dict:
         raise ConfigError(f"{path} isn't valid TOML: {error}")
 
 
-def require(settings: dict, key: str, table: str):
-    """A setting a store can't work without. Raises ShipError naming the missing config line."""
-    value = settings.get(key)
-    if value in (None, "", {}, []):
-        raise ShipError(f"[{table}] {key} isn't set in {CONFIG_NAME}.")
-    return value
-
-
 def upload_tool_keys(store) -> tuple:
     """The settings of a store that belong in uploadTools.toml rather than the game's config."""
     return (*store.upload_tool_paths, *store.upload_tool_secrets)
@@ -138,9 +223,10 @@ def read_upload_tools(path: Path, stores: dict) -> dict:
                               f"{', '.join(upload_tool_keys(store))}.")
         settings[key] = {}
         for name, value in table.items():
+            if not isinstance(value, str):
+                what = "a path" if name in store.upload_tool_paths else "text"
+                raise ConfigError(f"[{key}] {name} in {path} should be {what} in quotes.")
             if name in store.upload_tool_paths:
-                if not isinstance(value, str):
-                    raise ConfigError(f"[{key}] {name} in {path} should be a path in quotes.")
                 value = str((path.parent / Path(value).expanduser()).resolve())
             settings[key][name] = value
     return settings
@@ -155,8 +241,12 @@ def manifest_location(path: Path, game: dict) -> Path:
 
 
 def load_config(path: Path, stores: dict) -> Config:
-    """The game's config at `path`, with each store's upload tool settings from uploadTools.toml and the
-    game's override of it. `stores` maps each store's table name to its Store class."""
+    """
+    The game's config at `path`, checked, with each store's upload tool settings from uploadTools.toml and
+    the game's override of it. `stores` maps each store's table name to its Store class. A store's required
+    settings are checked when it's shipped (Store.read_settings), so one unfinished store table doesn't stop
+    the others shipping.
+    """
     if not path.is_file():
         raise ConfigError(f"No game config at {path}. Make one with `gship init`.")
     path = path.resolve()
@@ -164,16 +254,32 @@ def load_config(path: Path, stores: dict) -> Config:
     upload_tools = read_upload_tools(upload_tools_path(), stores)
     override = read_upload_tools(path.parent / OVERRIDE_NAME, stores)
 
+    loose = [key for key, value in settings.items() if not isinstance(value, dict)]
+    if loose:
+        raise ConfigError(f"{', '.join(loose)} in {path} should be under a table, e.g. [game] - TOML puts "
+                          "each setting in the table above it.")
+    unknown = [key for key in settings if key not in ("game", "ship", *stores)]
+    if unknown:
+        raise ConfigError(f"Unknown tables in {path}: [{'], ['.join(unknown)}]. gship knows: [game], [ship], "
+                          f"[{'], ['.join(stores)}].")
+
     game = settings.get("game", {})
-    if not game.get("name"):
-        raise ConfigError(f"[game] name isn't set in {path}.")
+    check_table(path, "game", game, GAME_SETTINGS)
+    missing = missing_settings(game, GAME_SETTINGS)
+    if missing:
+        raise ConfigError(missing_message("game", GAME_SETTINGS, missing))
     manifest_path = manifest_location(path, game)
+    # Each executable as it appears in a zip: forward slashes, no leading "./"
+    executables = {platform: [PurePosixPath(name.replace("\\", "/")).as_posix() for name in names]
+                   for platform, names in game.get("executables", {}).items()}
 
     store_settings = {}
-    for key, table in settings.items():
-        if key in ("game", "ship") or not isinstance(table, dict):
+    for key, store in stores.items():
+        if key not in settings:
             continue
-        misplaced = [name for name in table if key in stores and name in upload_tool_keys(stores[key])]
+        table = settings[key]
+        check_table(path, key, table, store.config_settings, elsewhere=upload_tool_keys(store))
+        misplaced = [name for name in table if name in upload_tool_keys(store)]
         if misplaced:
             raise ConfigError(f"[{key}] {', '.join(misplaced)} is set in {path}, but it's an upload tool "
                               f"setting, which must never be committed. Put it in {UPLOAD_TOOLS_NAME} "
@@ -182,10 +288,7 @@ def load_config(path: Path, stores: dict) -> Config:
         store_settings[key] = {**table, **upload_tools.get(key, {}), **override.get(key, {})}
 
     ship = settings.get("ship", {})
-    for name, example in (("stores", '["steam", "itch"]'), ("platforms", '["windows", "linux"]')):
-        value = ship.get(name, [])
-        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-            raise ConfigError(f"[ship] {name} in {path} should be a list, e.g. {name} = {example}")
+    check_table(path, "ship", ship, SHIP_SETTINGS)
     unconfigured = [key for key in ship.get("stores", []) if key not in store_settings]
     if unconfigured:
         raise ConfigError(f"[ship] stores in {path} lists {', '.join(unconfigured)}, but the config has no "
@@ -195,5 +298,5 @@ def load_config(path: Path, stores: dict) -> Config:
     work_dir = (path.parent / game["work_dir"]).resolve() if game.get("work_dir") else \
         manifest_path.parent / "gship"
     return Config(path=path, game_name=game["name"], manifest_path=manifest_path, work_dir=work_dir,
-                  executables=game.get("executables", {}), stores=store_settings,
+                  executables=executables, stores=store_settings,
                   default_stores=ship.get("stores", []), default_platforms=ship.get("platforms", []))
