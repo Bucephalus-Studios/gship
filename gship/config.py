@@ -37,6 +37,9 @@ class Config:
     executables: dict = field(default_factory=dict)
     # Each store's table from the game's config, plus its upload tool settings
     stores: dict = field(default_factory=dict)
+    # [ship]: what `gship ship` ships when not told which stores or platforms. Empty means all of them.
+    default_stores: list = field(default_factory=list)
+    default_platforms: list = field(default_factory=list)
 
     def store(self, key: str) -> dict:
         return self.stores.get(key, {})
@@ -168,7 +171,7 @@ def load_config(path: Path, stores: dict) -> Config:
 
     store_settings = {}
     for key, table in settings.items():
-        if key == "game" or not isinstance(table, dict):
+        if key in ("game", "ship") or not isinstance(table, dict):
             continue
         misplaced = [name for name in table if key in stores and name in upload_tool_keys(stores[key])]
         if misplaced:
@@ -178,8 +181,19 @@ def load_config(path: Path, stores: dict) -> Config:
                               f"{OVERRIDE_NAME} beside the config, git-ignored.")
         store_settings[key] = {**table, **upload_tools.get(key, {}), **override.get(key, {})}
 
+    ship = settings.get("ship", {})
+    for name, example in (("stores", '["steam", "itch"]'), ("platforms", '["windows", "linux"]')):
+        value = ship.get(name, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ConfigError(f"[ship] {name} in {path} should be a list, e.g. {name} = {example}")
+    unconfigured = [key for key in ship.get("stores", []) if key not in store_settings]
+    if unconfigured:
+        raise ConfigError(f"[ship] stores in {path} lists {', '.join(unconfigured)}, but the config has no "
+                          f"[{'], ['.join(unconfigured)}] table.")
+
     # Where gship writes what it makes (zips, Steam build scripts): beside the manifest by default
     work_dir = (path.parent / game["work_dir"]).resolve() if game.get("work_dir") else \
         manifest_path.parent / "gship"
     return Config(path=path, game_name=game["name"], manifest_path=manifest_path, work_dir=work_dir,
-                  executables=game.get("executables", {}), stores=store_settings)
+                  executables=game.get("executables", {}), stores=store_settings,
+                  default_stores=ship.get("stores", []), default_platforms=ship.get("platforms", []))

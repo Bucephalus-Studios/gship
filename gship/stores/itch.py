@@ -10,12 +10,11 @@ itch.io names the download itself (e.g. cultgame-linux.zip), after the game and 
 is called. TODO: if butler or itch.io adds a way to set a pushed upload's filename, use the zip's name.
 """
 
-import subprocess
 from pathlib import Path
 
 from ..config import require
 from ..context import ShipContext
-from ..tools import IS_WINDOWS, ShipError, find_program, tool_environment, warn
+from ..tools import IS_WINDOWS, ShipError, ToolCommand, find_program, warn
 from .base import Store, platforms_for
 
 
@@ -51,16 +50,12 @@ class Itch(Store):
                  for platform in self.platforms]
         return lines + ["  Goes live as soon as itch.io processes it."] + notes
 
-    def ship(self, ctx: ShipContext) -> list:
-        failed = []
-        for platform in self.platforms:
-            source = ctx.zip_for(platform) if self.zip else ctx.manifest.builds[platform]
-            result = subprocess.run([str(self.butler), "push", str(source),
-                                     f"{self.project}:{self.channels[platform]}",
-                                     "--userversion", ctx.manifest.label],
-                                    env=tool_environment({"BUTLER_API_KEY": self.api_key}))
-            if result.returncode != 0:
-                failed.append(platform)
-        if failed:
-            raise ShipError(f"butler failed for {', '.join(failed)}. See its output above.")
+    def commands(self, ctx: ShipContext) -> list:
+        return [ToolCommand([self.butler, "push",
+                             ctx.zip_for(platform) if self.zip else ctx.manifest.builds[platform],
+                             f"{self.project}:{self.channels[platform]}", "--userversion", ctx.manifest.label],
+                            platform=platform, secrets={"BUTLER_API_KEY": self.api_key})
+                for platform in self.platforms]
+
+    def next_steps(self, ctx: ShipContext) -> list:
         return [f"itch.io is processing it - check with: butler status {self.project}"]

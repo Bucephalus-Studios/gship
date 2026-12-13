@@ -19,6 +19,12 @@ manifest = "release/build-manifest.json"
 # Optional: per platform, files in the build that must stay executable (paths inside the build folder)
 executables = { linux = ["mygame", "launch.sh"] }
 
+# Optional: what `gship` ships when you don't name stores or platforms (with -s / -p). Leave these out
+# to ship to every store below, with every platform your build made.
+# [ship]
+# stores = ["steam", "itch"]
+# platforms = ["windows", "linux"]
+
 [steam]
 app_id = "1234560"
 # The Steamworks account that uploads; its password is asked for by steamcmd, never stored here

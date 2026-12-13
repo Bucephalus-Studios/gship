@@ -7,7 +7,7 @@ import pytest
 from gship.cli import main
 from gship.config import CONFIG_NAME, load_config, read_upload_tools
 from gship.stores import STORES
-from helpers import GAME, ITCH, STEAM
+from helpers import GAME, GOG, ITCH, STEAM
 
 
 def answer(monkeypatch, reply: str) -> None:
@@ -146,3 +146,140 @@ def test_nothing_to_ship(make_game, monkeypatch, capsys):
     monkeypatch.chdir(make_game(GAME + STEAM))  # and no steamcmd
     fails(["ship"])
     assert "Nothing to ship" in capsys.readouterr().err
+
+
+def never_asked(monkeypatch) -> None:
+    """Fails the test if gship asks anything."""
+    def ask(question):
+        raise AssertionError(f"gship asked: {question}")
+    monkeypatch.setattr("builtins.input", ask)
+
+
+def test_yes_ships_without_asking(make_game, fake_tools, monkeypatch):
+    monkeypatch.chdir(make_game(GAME + ITCH))
+    never_asked(monkeypatch)
+    main(["ship", "-y"])
+    assert len(fake_tools.calls("butler")) == 2
+
+
+def test_with_no_one_to_answer_nothing_ships(make_game, fake_tools, monkeypatch, capsys):
+    """E.g. in CI, where nobody can answer: gship stops, and says to pass --yes."""
+    monkeypatch.chdir(make_game(GAME + ITCH))
+
+    def no_one_there(question):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", no_one_there)
+    fails(["ship"])
+    assert "--yes" in capsys.readouterr().err
+    assert fake_tools.calls() == []
+
+
+def test_short_flags(make_game, fake_tools, monkeypatch):
+    root = make_game(GAME + STEAM + ITCH)
+    config = root / "elsewhere.toml"
+    config.write_text((root / CONFIG_NAME).read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.chdir(root)
+    main(["ship", "-c", str(config), "-s", "itch", "-p", "windows", "-y"])
+    assert fake_tools.calls("steamcmd") == []
+    assert [call["args"][2] for call in fake_tools.calls("butler")] == ["me/mygame:windows"]
+
+
+def test_experimental_stores_say_so(make_game, fake_tools, monkeypatch, capsys):
+    root = make_game(GAME + ITCH + GOG)
+    (root / "gog").mkdir()
+    (root / "gog" / "windows.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(root)
+    answer(monkeypatch, "n")
+    main(["ship"])
+    output = capsys.readouterr().out
+    assert "GOG (experimental - never yet tested with a real upload):" in output
+    assert "itch.io:" in output and "itch.io (experimental" not in output
+
+
+# ── gship ship --dry-run ──────────────────────────────────────────────────────
+
+def test_dry_run_runs_no_tool(make_game, fake_tools, monkeypatch, upload_tools, capsys):
+    upload_tools('[itch]\napi_key = "secret-key-123"\n')
+    root = make_game(GAME + STEAM + ITCH)
+    monkeypatch.chdir(root)
+    never_asked(monkeypatch)
+
+    def run_tool(command):
+        raise AssertionError(f"a dry run ran {command.describe()}")
+    monkeypatch.setattr("gship.tools.run_tool", run_tool)
+
+    main(["ship", "--dry-run"])
+    assert fake_tools.calls() == []
+    output = capsys.readouterr().out
+    assert "DRY RUN - nothing will be uploaded" in output
+    assert output.count("Would run:") == 3  # steamcmd once, butler for each platform
+    assert "+run_app_build" in output and "me/mygame:linux" in output
+    assert "with BUTLER_API_KEY set in its environment (not shown)" in output
+    assert "secret-key-123" not in output
+    assert "Nothing was uploaded" in output
+
+    # What would have been uploaded is all there, to look over
+    work = root / "release" / "gship"
+    assert sorted(path.name for path in (work / "zips").iterdir()) == \
+        ["MyGame-Demo-1.2.0-Linux.zip", "MyGame-Demo-1.2.0-Windows.zip"]
+    assert (work / "steam" / "app_build_1234560.vdf").is_file()
+
+
+def test_dry_run_fails_when_a_store_cant_ship(make_game, fake_tools, monkeypatch, capsys):
+    monkeypatch.delenv("GSHIP_STEAMCMD")
+    monkeypatch.chdir(make_game(GAME + STEAM + ITCH))
+    fails(["ship", "--dry-run"])
+    assert fake_tools.calls() == []
+    output = capsys.readouterr().out
+    assert "Steam: CAN'T SHIP" in output and "Would run:" in output
+
+
+# ── Bare `gship` ──────────────────────────────────────────────────────────────
+
+def test_bare_gship_ships_inside_a_game(make_game, fake_tools, monkeypatch, capsys):
+    monkeypatch.chdir(make_game(GAME + ITCH) / "export")
+    answer(monkeypatch, "y")
+    main([])
+    assert len(fake_tools.calls("butler")) == 2
+
+
+def test_bare_gship_elsewhere_shows_help(fake_tools, monkeypatch, capsys):
+    never_asked(monkeypatch)
+    main([])
+    assert fake_tools.calls() == []
+    output = capsys.readouterr().out
+    assert "usage: gship" in output and "gship init" in output
+
+
+# ── [ship] defaults ───────────────────────────────────────────────────────────
+
+def test_ship_defaults_choose_stores_and_platforms(make_game, fake_tools, monkeypatch, capsys):
+    defaults = '[ship]\nstores = ["itch"]\nplatforms = ["linux"]\n'
+    monkeypatch.chdir(make_game(GAME + STEAM + ITCH + defaults))
+    answer(monkeypatch, "y")
+    main(["ship"])
+    assert fake_tools.calls("steamcmd") == []
+    assert [call["args"][2] for call in fake_tools.calls("butler")] == ["me/mygame:linux"]
+    assert "stores itch and platforms linux: the defaults in [ship]" in capsys.readouterr().out
+
+
+def test_flags_beat_the_ship_defaults(make_game, fake_tools, monkeypatch, capsys):
+    defaults = '[ship]\nstores = ["itch"]\nplatforms = ["linux"]\n'
+    monkeypatch.chdir(make_game(GAME + STEAM + ITCH + defaults))
+    answer(monkeypatch, "y")
+    main(["ship", "-s", "steam", "-p", "windows", "linux"])
+    assert len(fake_tools.calls("steamcmd")) == 1
+    assert fake_tools.calls("butler") == []
+    assert "the defaults in [ship]" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("defaults, problem", [
+    ('[ship]\nstores = ["steam"]\n', "lists steam, but the config has no [steam] table"),
+    ('[ship]\nstores = "itch"\n', "should be a list"),
+    ('[ship]\nplatforms = ["macos"]\n', "has no macos build"),
+])
+def test_ship_default_problems(make_game, fake_tools, monkeypatch, capsys, defaults, problem):
+    monkeypatch.chdir(make_game(GAME + ITCH + defaults))
+    fails(["ship"])
+    assert problem in capsys.readouterr().err
+    assert fake_tools.calls() == []

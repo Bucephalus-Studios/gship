@@ -66,8 +66,9 @@ def read_version_file(file: Path, pattern: str) -> str:
 
 
 def current_commit(folder: Path) -> str | None:
-    """The git commit `folder` is at (short form, with "-dirty" if there are uncommitted changes), or None
-    if it isn't in a git repo or git isn't installed."""
+    """The git commit `folder` is at (short form, with "-dirty" if files in the repo have uncommitted
+    changes - like `git describe --dirty`, new files git doesn't track don't count), or None if it isn't in
+    a git repo or git isn't installed."""
     def git(*args) -> str | None:
         try:
             result = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, encoding="utf-8",
@@ -77,7 +78,7 @@ def current_commit(folder: Path) -> str | None:
         return result.stdout.strip() if result.returncode == 0 else None
 
     commit = git("rev-parse", "--short", "HEAD")
-    if commit and git("status", "--porcelain"):
+    if commit and git("status", "--porcelain", "--untracked-files=no"):
         commit += "-dirty"
     return commit
 

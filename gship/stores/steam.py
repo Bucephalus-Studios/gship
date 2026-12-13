@@ -8,14 +8,18 @@ refuses one unless --allow-partial is passed, for test uploads that won't be set
 """
 
 import re
-import subprocess
-import time
+import sys
 from pathlib import Path
 
+from .. import tools
 from ..config import require
 from ..context import ShipContext
-from ..tools import IS_WINDOWS, ShipError, find_program
+from ..tools import ShipError, ToolCommand, find_program
 from .base import Store, platforms_for
+
+# Where steamcmd is in the Steamworks SDK, for each OS (others: Linux's)
+STEAMCMD_IN_SDK = {"win32": "builder/steamcmd.exe", "darwin": "builder_osx/steamcmd.sh"}
+LINUX_STEAMCMD_IN_SDK = "builder_linux/steamcmd.sh"
 
 
 def vdf_string(value: str) -> str:
@@ -34,9 +38,8 @@ class Steam(Store):
 
     def find_tool(self, settings: dict) -> Path:
         sdk = settings.get("sdk")
-        builder = Path(sdk or ".") / "tools" / "ContentBuilder"
-        configured = str(builder / "builder" / "steamcmd.exe" if IS_WINDOWS
-                         else builder / "builder_linux" / "steamcmd.sh") if sdk else None
+        in_sdk = STEAMCMD_IN_SDK.get(sys.platform, LINUX_STEAMCMD_IN_SDK)
+        configured = str(Path(sdk) / "tools" / "ContentBuilder" / in_sdk) if sdk else None
         return find_program("steamcmd (from the Steamworks SDK)", configured, "GSHIP_STEAMCMD",
                             ("steamcmd",))
 
@@ -62,11 +65,17 @@ class Steam(Store):
             lines.append(f"  PARTIAL: no {', '.join(missing)} - don't set this build live")
         return lines + notes
 
-    def write_build_scripts(self, ctx: ShipContext) -> tuple:
-        """Writes the app build script and one depot script per platform, returning the app script's path
-        and the build log steamcmd will write."""
+    def build_output(self, ctx: ShipContext) -> Path:
+        """Where steamcmd writes its logs for the upload."""
+        return ctx.config.work_dir / "steam" / "buildoutput"
+
+    def build_log(self, ctx: ShipContext) -> Path:
+        return self.build_output(ctx) / f"app_build_{self.app_id}.log"
+
+    def write_build_scripts(self, ctx: ShipContext) -> Path:
+        """Writes the app build script and one depot script per platform, returning the app script's path."""
         work_dir = ctx.config.work_dir / "steam"
-        build_output = work_dir / "buildoutput"
+        build_output = self.build_output(ctx)
         build_output.mkdir(parents=True, exist_ok=True)
 
         depot_lines = []
@@ -97,16 +106,22 @@ class Steam(Store):
             f'{"".join(depot_lines)}'
             '\t}\n'
             '}\n', encoding="utf-8")
-        return app_build, build_output / f"app_build_{self.app_id}.log"
+        return app_build
+
+    def commands(self, ctx: ShipContext) -> list:
+        app_build = self.write_build_scripts(ctx)
+        return [ToolCommand([self.steamcmd, "+login", self.user, "+run_app_build", app_build, "+quit"])]
 
     def ship(self, ctx: ShipContext) -> list:
-        app_build, build_log = self.write_build_scripts(ctx)
-        upload_start = time.time()
-        subprocess.run([str(self.steamcmd), "+login", self.user, "+run_app_build", str(app_build), "+quit"])
+        [command] = self.commands(ctx)
+        # steamcmd's exit code isn't reliable for build failures, so success is read from its build log.
+        # The last upload's log is deleted first, so any log afterwards is this upload's.
+        build_log = self.build_log(ctx)
+        build_log.unlink(missing_ok=True)
+        tools.run_tool(command)
 
-        # steamcmd's exit code isn't reliable for build failures, so confirm success from its build log.
         build_id = None
-        if build_log.is_file() and build_log.stat().st_mtime >= upload_start:
+        if build_log.is_file():
             log = build_log.read_text(encoding="utf-8", errors="replace")
             matches = re.findall(rf"Successfully finished AppID {self.app_id} build \(BuildID (\d+)\)", log)
             build_id = matches[-1] if matches else None

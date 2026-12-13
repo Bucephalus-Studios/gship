@@ -1,6 +1,9 @@
 """The zips gship makes for itch.io and Game Jolt."""
 
+import sys
 import zipfile
+
+import pytest
 
 from gship.archive import make_zip
 from helpers import GAME, ITCH, ship_context
@@ -26,6 +29,21 @@ def test_files_sit_in_one_folder_named_with_the_release(tmp_path):
     assert entries["MyGame Demo 1.2.0/mygame"].create_system == 3
     assert permissions(entries["MyGame Demo 1.2.0/mygame"]) == 0o755
     assert permissions(entries["MyGame Demo 1.2.0/data/level1.dat"]) & 0o111 == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows files have no Unix permissions to keep")
+def test_files_keep_their_own_permissions(tmp_path):
+    build = tmp_path / "build"
+    build.mkdir()
+    for name, mode in (("tool.sh", 0o755), ("readme.txt", 0o644), ("private.cfg", 0o600)):
+        (build / name).write_text(name, encoding="utf-8")
+        (build / name).chmod(mode)
+    zip_path = tmp_path / "MyGame.zip"
+    make_zip(build, zip_path, "MyGame", executables=[])  # none listed: each file keeps its own
+
+    with zipfile.ZipFile(zip_path) as archive:
+        modes = {info.filename: permissions(info) for info in archive.infolist()}
+    assert modes == {"MyGame/tool.sh": 0o755, "MyGame/readme.txt": 0o644, "MyGame/private.cfg": 0o600}
 
 
 def test_each_platform_is_zipped_once_per_run(make_game):

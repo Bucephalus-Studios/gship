@@ -7,12 +7,11 @@ Pipeline Builder can't publish to Master or any other public branch - publish on
 "branch" in [gog] publishes to a private branch for testing instead.
 """
 
-import subprocess
 from pathlib import Path
 
 from ..config import require
 from ..context import ShipContext
-from ..tools import ShipError, find_program
+from ..tools import ShipError, ToolCommand, find_program
 from .base import Store, platforms_for
 
 
@@ -21,6 +20,7 @@ class Gog(Store):
     title = "GOG"
     tool = "Pipeline Builder"
     upload_tool_paths = ("pipeline_builder",)
+    experimental = True
 
     def find_tool(self, settings: dict) -> Path:
         return find_program("GOG Pipeline Builder", settings.get("pipeline_builder"),
@@ -47,15 +47,11 @@ class Gog(Store):
                      else "  Uploaded only, not published")
         return lines + notes
 
-    def ship(self, ctx: ShipContext) -> list:
-        failed = []
-        for platform in self.platforms:
-            command = [str(self.pipeline_builder), "build-game", str(self.project_files[platform]),
-                       "--version", ctx.manifest.label]
-            if self.branch:
-                command += ["--branch", self.branch]
-            if subprocess.run(command).returncode != 0:
-                failed.append(platform)
-        if failed:
-            raise ShipError(f"Pipeline Builder failed for {', '.join(failed)}. See its output above.")
+    def commands(self, ctx: ShipContext) -> list:
+        branch = ["--branch", self.branch] if self.branch else []
+        return [ToolCommand([self.pipeline_builder, "build-game", self.project_files[platform],
+                             "--version", ctx.manifest.label, *branch], platform=platform)
+                for platform in self.platforms]
+
+    def next_steps(self, ctx: ShipContext) -> list:
         return ["To release it, publish the builds to Master on the GOG Developer Portal (Build & Branches)."]

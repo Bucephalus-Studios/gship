@@ -49,7 +49,7 @@ def test_steam_build_scripts(make_game, fake_tools):
     ctx = ship_context(make_game(GAME + STEAM))
     steam = Steam()
     steam.prepare(ctx)
-    app_script, _ = steam.write_build_scripts(ctx)
+    app_script = steam.write_build_scripts(ctx)
 
     app = app_script.read_text(encoding="utf-8")
     assert re.search(r'"AppID"\s+"1234560"', app)
@@ -90,6 +90,31 @@ def test_steam_failure_is_read_from_its_log(make_game, fake_tools):
     steam.prepare(ctx)
     with pytest.raises(ShipError, match="didn't report success"):
         steam.ship(ctx)
+
+
+def test_steam_never_mistakes_the_last_uploads_log_for_this_ones(make_game, fake_tools):
+    fake_tools.install("steamcmd", fail=True)
+    ctx = ship_context(make_game(GAME + STEAM))
+    steam = Steam()
+    steam.prepare(ctx)
+    old_log = steam.build_log(ctx)
+    old_log.parent.mkdir(parents=True)
+    old_log.write_text("Successfully finished AppID 1234560 build (BuildID 1111)\n", encoding="utf-8")
+    with pytest.raises(ShipError, match="didn't report success"):
+        steam.ship(ctx)
+
+
+@pytest.mark.parametrize("platform, in_sdk", [
+    ("win32", "builder/steamcmd.exe"),
+    ("darwin", "builder_osx/steamcmd.sh"),
+    ("linux", "builder_linux/steamcmd.sh"),
+])
+def test_steam_finds_steamcmd_in_the_sdk(tmp_path, monkeypatch, platform, in_sdk):
+    monkeypatch.setattr("gship.stores.steam.sys.platform", platform)
+    steamcmd = tmp_path / "sdk" / "tools" / "ContentBuilder" / in_sdk
+    steamcmd.parent.mkdir(parents=True)
+    steamcmd.touch()
+    assert Steam().find_tool({"sdk": str(tmp_path / "sdk")}) == steamcmd
 
 
 # ── itch.io ───────────────────────────────────────────────────────────────────

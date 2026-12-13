@@ -1,10 +1,11 @@
 """
 The `gship` command:
 
+    gship                 inside a game's folder: the same as `gship ship`
     gship init            makes a gship-config.toml for your game, in this folder
     gship upload-tools    makes or shows uploadTools.toml, and which upload tools gship finds
     gship manifest ...    writes the build manifest, as the last step of your game's build
-    gship ship ...        ships the build to every store in your game's config
+    gship ship ...        ships the build to the stores in your game's config
 
 Shipping reads the config and build manifest, checks every store before anything is uploaded, shows the
 plan, asks once, then ships each store - carrying on past one that fails, so a problem with one store
@@ -12,6 +13,7 @@ never holds up the others - and sums up at the end.
 """
 
 import argparse
+import os
 import sys
 from importlib import metadata, resources
 from pathlib import Path
@@ -35,7 +37,7 @@ def installed_version() -> str:
         return "(not installed)"
 
 
-# ── gship init ──────────────────────────────────────────────────────────
+# ── gship init ────────────────────────────────────────────────────────────────
 
 def init_command(args: argparse.Namespace) -> None:
     path = args.folder.resolve() / CONFIG_NAME
@@ -48,7 +50,7 @@ def init_command(args: argparse.Namespace) -> None:
     print(f"Git-ignore {OVERRIDE_NAME} and gship's work folder (see [game] work_dir).")
 
 
-# ── gship upload-tools ──────────────────────────────────────────────────
+# ── gship upload-tools ────────────────────────────────────────────────────────
 
 def upload_tools_command(args: argparse.Namespace) -> None:
     path = upload_tools_path()
@@ -77,7 +79,7 @@ def upload_tools_command(args: argparse.Namespace) -> None:
             print(f"  {store.title} ({store.tool}): {error}")
 
 
-# ── gship manifest ──────────────────────────────────────────────────────
+# ── gship manifest ────────────────────────────────────────────────────────────
 
 def manifest_command(args: argparse.Namespace) -> None:
     builds = {}
@@ -105,13 +107,14 @@ def manifest_command(args: argparse.Namespace) -> None:
     print(f"Wrote {output}: {label}, {', '.join(builds)}")
 
 
-# ── gship ship ──────────────────────────────────────────────────────────
+# ── gship ship ────────────────────────────────────────────────────────────────
 
 def ship_command(args: argparse.Namespace) -> None:
     config = load_config(config_path(args.config), STORES)
     manifest = load_manifest(config.manifest_path)
 
-    platforms = tuple(args.platforms or manifest.builds)
+    # What to ship: what -s / -p say, else the config's [ship] defaults, else everything
+    platforms = tuple(args.platforms or config.default_platforms or manifest.builds)
     unbuilt = [platform for platform in platforms if platform not in manifest.builds]
     if unbuilt:
         raise GshipError(f"The build manifest has no {', '.join(unbuilt)} build. "
@@ -125,14 +128,23 @@ def ship_command(args: argparse.Namespace) -> None:
     unconfigured = [key for key in args.stores or () if key not in config.stores]
     if unconfigured:
         raise ConfigError(f"{config.path.name} has no [{'], ['.join(unconfigured)}] table.")
-    stores = [store() for key, store in STORES.items() if key in (args.stores or config.stores)]
+    chosen = args.stores or config.default_stores or config.stores
+    stores = [store() for key, store in STORES.items() if key in chosen]
     if not stores:
         raise ConfigError(f"{config.path.name} has no store tables, e.g. [steam] or [itch].")
 
     # ── Check every store before uploading anything ───────────────────────────
     print()
     print(f"Shipping {ctx.release_name} ({', '.join(platforms)})")
+    if args.dry_run:
+        print("  DRY RUN - nothing will be uploaded")
     print(f"  config: {config.path}")
+    defaults = [f"{name} {', '.join(values)}"
+                for name, given, values in (("stores", args.stores, config.default_stores),
+                                            ("platforms", args.platforms, config.default_platforms))
+                if values and not given]
+    if defaults:
+        print(f"  {' and '.join(defaults)}: the defaults in [ship]")
     built = ", ".join(filter(None, [manifest.built_at and f"built {manifest.built_at}",
                                     manifest.commit and f"from commit {manifest.commit}"]))
     if built:
@@ -146,16 +158,20 @@ def ship_command(args: argparse.Namespace) -> None:
             print(f"\n{store.title}: CAN'T SHIP - {error}")
             continue
         ready.append(store)
-        print(f"\n{store.title}:")
+        experimental = " (experimental - never yet tested with a real upload)" if store.experimental else ""
+        print(f"\n{store.title}{experimental}:")
         print("\n".join(plan))
 
     if not ready:
         raise GshipError("Nothing to ship - fix the problems above.")
+    if args.dry_run:
+        dry_run(ctx, ready, problems)
+        return
     print()
     question = f"Ship to {', '.join(store.title for store in ready)}?"
     if problems:
         question = f"Ship to the stores that are ready ({', '.join(store.title for store in ready)})?"
-    if not confirm(question):
+    if not args.yes and not confirm(question):
         print("Cancelled.")
         return
 
@@ -179,13 +195,40 @@ def ship_command(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def dry_run(ctx: ShipContext, ready: list, problems: list) -> None:
+    """
+    Makes what shipping would upload (zips, Steam build scripts) and shows the commands that would upload
+    it - without running any store's tool. It never calls a store's ship(), which is what runs them.
+    """
+    failed = []
+    for store in ready:
+        section(f"{store.title} (dry run)")
+        try:
+            commands = store.commands(ctx)
+        except ShipError as error:
+            failed.append(store)
+            print(f"CAN'T SHIP - {error}")
+            continue
+        for command in commands:
+            print(f"Would run: {command.describe()}")
+            if command.secret_names():
+                print(f"  with {', '.join(command.secret_names())} set in its environment (not shown)")
+
+    section("Dry run finished")
+    print("Nothing was uploaded, and no store's tool was run.")
+    print(f"What gship made for the upload is in {ctx.config.work_dir}")
+    if problems or failed:
+        sys.exit(1)
+
+
 # ── Arguments ─────────────────────────────────────────────────────────────────
 
-def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
+def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="gship", description="Uploads your game's builds to Steam, itch.io, GOG and Game Jolt.")
+        prog="gship", description="Uploads your game's builds to Steam, itch.io, GOG and Game Jolt. "
+                                  "Run `gship` inside your game's folder to ship it.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {installed_version()}")
-    commands = parser.add_subparsers(metavar="COMMAND", required=True)
+    commands = parser.add_subparsers(metavar="COMMAND")
     config_help = (f"the game's {CONFIG_NAME} (default: GSHIP_CONFIG, or the one in this folder or the "
                    "nearest folder above it, up to the repo root)")
 
@@ -211,27 +254,41 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     command.add_argument("--commit", help="the commit it was built from (default: asks git)")
     command.add_argument("--output", type=Path,
                          help=f"where to write it (default: [game] manifest in the game's {CONFIG_NAME})")
-    command.add_argument("--config", type=Path, help=config_help)
+    command.add_argument("-c", "--config", type=Path, help=config_help)
     command.set_defaults(handler=manifest_command)
 
     command = commands.add_parser("ship", help="ship the build to the stores in your game's config")
-    command.add_argument("--config", type=Path, help=config_help)
-    command.add_argument("--stores", nargs="+", choices=STORES, metavar="STORE",
-                         help=f"ship only to these: {', '.join(STORES)} (default: every store in the config)")
-    command.add_argument("--platforms", nargs="+", metavar="PLATFORM",
-                         help="ship only these of the manifest's builds (default: all of them)")
+    command.add_argument("-c", "--config", type=Path, help=config_help)
+    command.add_argument("-s", "--stores", nargs="+", choices=STORES, metavar="STORE",
+                         help=f"ship only to these: {', '.join(STORES)} (default: [ship] stores in the config, "
+                              "else every store in it)")
+    command.add_argument("-p", "--platforms", nargs="+", metavar="PLATFORM",
+                         help="ship only these of the manifest's builds (default: [ship] platforms in the "
+                              "config, else every build)")
+    command.add_argument("-y", "--yes", action="store_true", help="ship without asking first")
+    command.add_argument("--dry-run", action="store_true",
+                         help="check everything and make what would be uploaded, but upload nothing: no store's "
+                              "tool is run")
     command.add_argument("--allow-partial", action="store_true",
                          help="let Steam upload a build missing some platforms, for a test you won't set live")
     command.set_defaults(handler=ship_command)
-
-    return parser.parse_args(argv)
+    return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     # Print each line as it's written, so gship's output stays in order with the store tools it runs
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
-    args = parse_arguments(argv)
+    parser = make_parser()
+    args = parser.parse_args(argv)
+    if not hasattr(args, "handler"):
+        # Bare `gship`: ship, inside a game's folder; anywhere else, say how to start
+        if not (os.environ.get("GSHIP_CONFIG") or find_config(Path.cwd())):
+            parser.print_help()
+            print(f"\nThere's no {CONFIG_NAME} in this folder or the folders above it. Run gship inside your "
+                  "game's folder, or make one with `gship init`.")
+            return
+        args = parser.parse_args(["ship"])
     try:
         args.handler(args)
     except GshipError as error:

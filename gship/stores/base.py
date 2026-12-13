@@ -2,14 +2,19 @@
 
 from pathlib import Path
 
+from .. import tools
 from ..context import ShipContext
+from ..tools import ShipError, ToolCommand
 
 
 class Store:
     """
-    One store. gship calls prepare() for every store before asking to ship, so problems (a missing
-    tool, an unset id) show up before anything is uploaded; then ship() for each store that was ready.
-    A store object keeps what prepare() found (e.g. its tool's path) for ship() to use.
+    One store. gship calls prepare() for every store before asking to ship, so problems (a missing tool,
+    an unset id) show up before anything is uploaded; then ship() for each store that was ready.
+    A store object keeps what prepare() found (e.g. its tool's path) for the methods after it to use.
+
+    Shipping is split in two: commands() makes what the upload needs (zips, build scripts) and says how its
+    tool will be run, and ship() runs it. --dry-run calls only commands(), so it can never upload.
     """
     key = ""    # its table in gship-config.toml and uploadTools.toml, e.g. "steam"
     title = ""  # e.g. "Steam"
@@ -18,6 +23,8 @@ class Store:
     # paths to its tool, and keys the tool signs in with
     upload_tool_paths = ()
     upload_tool_secrets = ()
+    # A store gship has never shipped a real build to: its plan says so
+    experimental = False
 
     def find_tool(self, settings: dict) -> Path:
         """Its upload tool, from the store's settings or the environment. Raises ShipError saying how to
@@ -29,10 +36,25 @@ class Store:
         Raises ShipError if it can't."""
         raise NotImplementedError
 
-    def ship(self, ctx: ShipContext) -> list:
-        """Uploads, and returns lines saying what's left to do (e.g. "set it live"). Raises ShipError if
-        the upload failed."""
+    def commands(self, ctx: ShipContext) -> list:
+        """Makes what the upload needs (zips, build scripts) and returns the ToolCommands that upload it,
+        without running them. Raises ShipError if it can't."""
         raise NotImplementedError
+
+    def next_steps(self, ctx: ShipContext) -> list:
+        """Lines saying what's left to do by hand once it's shipped (e.g. "set it live")."""
+        return []
+
+    def ship(self, ctx: ShipContext) -> list:
+        """Uploads, running each of its commands, and returns its next steps. Raises ShipError if any
+        failed, naming the platforms they were for."""
+        failed = []
+        for command in self.commands(ctx):
+            if not tools.run_tool(command):
+                failed.append(command.platform)
+        if failed:
+            raise ShipError(f"{self.tool} failed for {', '.join(failed)}. See its output above.")
+        return self.next_steps(ctx)
 
 
 def platforms_for(ctx: ShipContext, mapping: dict) -> tuple:

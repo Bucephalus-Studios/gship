@@ -139,5 +139,9 @@ def test_current_commit(tmp_path):
     commit = current_commit(tmp_path)
     assert re.fullmatch(r"[0-9a-f]{7,}", commit)
 
+    # A new file git doesn't track (e.g. notes, or the build itself) isn't a change to what was built
+    (tmp_path / "notes.txt").write_text("untracked", encoding="utf-8")
+    assert current_commit(tmp_path) == commit
+
     (tmp_path / "game.txt").write_text("v2", encoding="utf-8")
     assert current_commit(tmp_path) == f"{commit}-dirty"
