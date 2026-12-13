@@ -14,7 +14,8 @@ from pathlib import Path
 from .. import tools
 from ..config import ID, ID_PER_PLATFORM, TEXT, TEXT_LIST, Setting
 from ..context import ShipContext
-from ..tools import ShipError, ToolCommand, find_program
+from ..errors import ShipError
+from ..tools import ToolCommand, find_program
 from .base import Store, platforms_for
 
 # Where steamcmd is in the Steamworks SDK, for each OS (others: Linux's)
@@ -23,10 +24,10 @@ LINUX_STEAMCMD_IN_SDK = "builder_linux/steamcmd.sh"
 
 
 def vdf_string(value: str) -> str:
-    """A quoted .vdf value. Paths are written with forward slashes, which steamcmd accepts everywhere and
-    which avoid .vdf's backslash escapes."""
-    if '"' in value:
-        raise ShipError(f"Steam build scripts can't contain double quotes: {value}")
+    """A quoted .vdf value. .vdf files treat backslashes as escapes, so paths are written with forward
+    slashes, which steamcmd accepts everywhere, and values with a backslash or double quote are refused."""
+    if '"' in value or "\\" in value:
+        raise ShipError(f"Steam build scripts can't contain double quotes or backslashes (use / in paths): {value}")
     return f'"{value}"'
 
 
@@ -42,6 +43,13 @@ class Steam(Store):
     }
     upload_tool_paths = ("sdk",)
 
+    # Set by prepare()
+    app_id: str
+    user: str
+    depots: dict[str, str]  # platform -> depot id
+    exclude: list[str]
+    steamcmd: Path
+
     def find_tool(self, settings: dict) -> Path:
         sdk = settings.get("sdk")
         in_sdk = STEAMCMD_IN_SDK.get(sys.platform, LINUX_STEAMCMD_IN_SDK)
@@ -49,7 +57,7 @@ class Steam(Store):
         return find_program("steamcmd (from the Steamworks SDK)", configured, "[steam] sdk", "GSHIP_STEAMCMD",
                             ("steamcmd",))
 
-    def prepare(self, ctx: ShipContext) -> list:
+    def prepare(self, ctx: ShipContext) -> list[str]:
         settings = self.read_settings(ctx)
         self.app_id = str(settings["app_id"])
         self.user = settings["user"]
@@ -114,11 +122,11 @@ class Steam(Store):
             '}\n', encoding="utf-8")
         return app_build
 
-    def commands(self, ctx: ShipContext) -> list:
+    def commands(self, ctx: ShipContext) -> list[ToolCommand]:
         app_build = self.write_build_scripts(ctx)
         return [ToolCommand([self.steamcmd, "+login", self.user, "+run_app_build", app_build, "+quit"])]
 
-    def ship(self, ctx: ShipContext) -> list:
+    def ship(self, ctx: ShipContext) -> list[str]:
         [command] = self.commands(ctx)
         # steamcmd's exit code isn't reliable for build failures, so success is read from its build log.
         # The last upload's log is deleted first, so any log afterwards is this upload's.
@@ -134,6 +142,6 @@ class Steam(Store):
         if not build_id:
             raise ShipError(f"steamcmd didn't report success. See its output above and {build_log}")
 
-        depots = " and ".join(self.depots[platform] for platform in self.platforms)
+        depots = ", ".join(self.depots[platform] for platform in self.platforms)
         return [f"Uploaded as BuildID {build_id} ({ctx.release_name}).",
                 f"Not live yet: on the Steamworks Builds page, check it lists depots {depots}, then set it live."]

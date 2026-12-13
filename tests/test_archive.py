@@ -59,15 +59,22 @@ def test_files_keep_their_own_permissions(tmp_path):
     assert modes == {"MyGame/tool.sh": 0o755, "MyGame/readme.txt": 0o644, "MyGame/private.cfg": 0o600}
 
 
+def test_zip_names_spell_platforms_properly(make_game):
+    ctx = ship_context(make_game(GAME + ITCH, platforms=("macos", "steamdeck")))
+    assert ctx.zip_for("macos").name == "MyGame-Demo-1.2.0-macOS.zip"
+    assert ctx.zip_for("steamdeck").name == "MyGame-Demo-1.2.0-steamdeck.zip"  # unknown: as written
+
+
 def test_each_platform_is_zipped_once_per_run(make_game):
     ctx = ship_context(make_game(GAME + ITCH))
     stale = ctx.config.work_dir / "zips" / "MyGame-Demo-1.1.0-Linux.zip"
     stale.parent.mkdir(parents=True)
     stale.write_text("last run's zip", encoding="utf-8")
 
+    ctx.clear_zips()  # what `gship ship` does first
+    assert not stale.exists()  # the previous run's zips are gone
     linux = ctx.zip_for("linux")
     assert linux.name == "MyGame-Demo-1.2.0-Linux.zip"
-    assert not stale.exists()  # the previous run's zips are cleared
     modified = linux.stat().st_mtime_ns
     assert ctx.zip_for("linux") == linux  # asked again (e.g. by another store): the same zip, not remade
     assert linux.stat().st_mtime_ns == modified

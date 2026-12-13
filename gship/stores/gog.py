@@ -11,7 +11,8 @@ from pathlib import Path
 
 from ..config import TEXT, TEXT_PER_PLATFORM, Setting
 from ..context import ShipContext
-from ..tools import ShipError, ToolCommand, find_program
+from ..errors import ShipError
+from ..tools import ToolCommand, find_program
 from .base import Store, platforms_for
 
 
@@ -27,12 +28,17 @@ class Gog(Store):
     upload_tool_paths = ("pipeline_builder",)
     experimental = True
 
+    # Set by prepare()
+    project_files: dict[str, Path]  # platform -> its Build Creator project file
+    branch: str | None
+    pipeline_builder: Path
+
     def find_tool(self, settings: dict) -> Path:
         return find_program("GOG Pipeline Builder", settings.get("pipeline_builder"), "[gog] pipeline_builder",
                             "GSHIP_GOG_PIPELINE_BUILDER",
-                            ("GOGGalaxyPipelineBuilder", "GOGGalaxyPipelineBuilder.exe"))
+                            ("GOGGalaxyPipelineBuilder",))
 
-    def prepare(self, ctx: ShipContext) -> list:
+    def prepare(self, ctx: ShipContext) -> list[str]:
         settings = self.read_settings(ctx)
         project_files = settings["project_files"]
         self.branch = settings.get("branch")
@@ -52,11 +58,11 @@ class Gog(Store):
                      else "  Uploaded only, not published")
         return lines + notes
 
-    def commands(self, ctx: ShipContext) -> list:
+    def commands(self, ctx: ShipContext) -> list[ToolCommand]:
         branch = ["--branch", self.branch] if self.branch else []
         return [ToolCommand([self.pipeline_builder, "build-game", self.project_files[platform],
                              "--version", ctx.manifest.label, *branch], platform=platform)
                 for platform in self.platforms]
 
-    def next_steps(self, ctx: ShipContext) -> list:
+    def next_steps(self, ctx: ShipContext) -> list[str]:
         return ["To release it, publish the builds to Master on the GOG Developer Portal (Build & Branches)."]

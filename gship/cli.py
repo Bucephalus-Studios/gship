@@ -20,10 +20,13 @@ from pathlib import Path
 
 from .config import (CONFIG_NAME, OVERRIDE_NAME, config_path, find_config, load_config, manifest_location,
                      read_toml, read_upload_tools, upload_tools_path)
+from .console import confirm, section
 from .context import ShipContext
+from .errors import ConfigError, GshipError, ShipError
 from .manifest import load_manifest, read_version_file, write_manifest
 from .stores import STORES
-from .tools import ConfigError, GshipError, ShipError, ToolNotFound, confirm, section
+from .stores.base import Store
+from .tools import ToolNotFound
 
 
 def template(name: str) -> str:
@@ -102,9 +105,8 @@ def manifest_command(args: argparse.Namespace) -> None:
         path = config_path(args.config)
         output = manifest_location(path, read_toml(path).get("game", {}))
 
-    write_manifest(output, version, builds, stage=args.stage, commit=args.commit)
-    label = f"{args.stage} {version}".strip()
-    print(f"Wrote {output}: {label}, {', '.join(builds)}")
+    manifest = write_manifest(output, version, builds, stage=args.stage, commit=args.commit)
+    print(f"Wrote {output}: {manifest.label}, {', '.join(manifest.builds)}")
 
 
 # ── gship ship ────────────────────────────────────────────────────────────────
@@ -168,6 +170,7 @@ def ship_command(args: argparse.Namespace) -> None:
     if not ready:
         raise GshipError("Nothing to ship - fix the problems above.")
     if args.dry_run:
+        ctx.clear_zips()
         dry_run(ctx, ready, problems)
         return
     print()
@@ -179,6 +182,7 @@ def ship_command(args: argparse.Namespace) -> None:
         return
 
     # ── Ship ──────────────────────────────────────────────────────────────────
+    ctx.clear_zips()
     results = []  # (store title, what happened, lines to show under it)
     for index, store in enumerate(ready):
         section(store.title)
@@ -204,7 +208,7 @@ def ship_command(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
-def dry_run(ctx: ShipContext, ready: list, problems: list) -> None:
+def dry_run(ctx: ShipContext, ready: list[Store], problems: list[Store]) -> None:
     """
     Makes what shipping would upload (zips, Steam build scripts) and shows the commands that would upload
     it - without running any store's tool. It never calls a store's ship(), which is what runs them.

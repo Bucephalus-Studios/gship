@@ -2,7 +2,7 @@
 Game Jolt, with gjpush (https://github.com/gamejolt/cli - experimental, last released 2021, and its
 README says tokens only go to testers). Every platform's zip goes into one release of one package,
 numbered with the version, which Game Jolt requires to be plain x.y.z. Game Jolt keeps the zips' names,
-so players download e.g. CultGame-Alpha-Demo-1.1.0-Windows.zip.
+so players download e.g. MyGame-Demo-1.1.0-Windows.zip.
 
 By default every platform being shipped goes to Game Jolt; `platforms` in [gamejolt] limits it to some.
 
@@ -13,7 +13,8 @@ from pathlib import Path
 
 from ..config import ID, TEXT_LIST, Setting
 from ..context import ShipContext
-from ..tools import ShipError, ToolCommand, find_program
+from ..errors import ShipError
+from ..tools import ToolCommand, find_program
 from .base import Store, platforms_for
 
 
@@ -31,10 +32,16 @@ class GameJolt(Store):
     upload_tool_secrets = ("token",)
     experimental = True
 
+    # Set by prepare()
+    game_id: str
+    package_id: str
+    token: str | None
+    gjpush: Path
+
     def find_tool(self, settings: dict) -> Path:
         return find_program("gjpush", settings.get("gjpush"), "[gamejolt] gjpush", "GSHIP_GJPUSH", ("gjpush",))
 
-    def prepare(self, ctx: ShipContext) -> list:
+    def prepare(self, ctx: ShipContext) -> list[str]:
         settings = self.read_settings(ctx)
         self.game_id = str(settings["game_id"])
         self.package_id = str(settings["package_id"])
@@ -49,11 +56,11 @@ class GameJolt(Store):
         return [f"  Game {self.game_id}, package {self.package_id}, release {ctx.manifest.version}:"] + \
                [f"  <- {platform} zip" for platform in self.platforms] + notes
 
-    def commands(self, ctx: ShipContext) -> list:
+    def commands(self, ctx: ShipContext) -> list[ToolCommand]:
         return [ToolCommand([self.gjpush, "--game", self.game_id, "--package", self.package_id,
                              "--release", ctx.manifest.version, ctx.zip_for(platform)],
                             platform=platform, secrets={"GJPUSH_TOKEN": self.token})
                 for platform in self.platforms]
 
-    def next_steps(self, ctx: ShipContext) -> list:
+    def next_steps(self, ctx: ShipContext) -> list[str]:
         return ["On the package's page, check each build is marked with its platform and the release is published."]

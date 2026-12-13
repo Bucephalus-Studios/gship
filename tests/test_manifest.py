@@ -23,7 +23,8 @@ def make_build(folder: Path) -> Path:
 def test_round_trip(tmp_path):
     windows = make_build(tmp_path / "export" / "windows")
     path = tmp_path / "release" / "build-manifest.json"
-    write_manifest(path, " 1.2.0 ", {"windows": windows}, stage="Alpha Demo", commit="abc1234")
+    written = write_manifest(path, " 1.2.0 ", {"windows": windows}, stage="Alpha Demo", commit="abc1234")
+    assert written == load_manifest(path)
 
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["manifest_version"] == 1
@@ -31,7 +32,7 @@ def test_round_trip(tmp_path):
     assert data["stage"] == "Alpha Demo"
     assert data["builds"] == {"windows": "../export/windows"}  # relative to the manifest
     assert data["commit"] == "abc1234"
-    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", data["built_at"])
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", data["built_at"])  # with its time zone
 
     manifest = load_manifest(path)
     assert manifest.version == "1.2.0"

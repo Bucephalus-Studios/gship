@@ -8,7 +8,7 @@ from pathlib import Path
 from .tools import IS_WINDOWS
 
 
-def make_zip(build_dir: Path, zip_path: Path, folder: str, executables: list) -> None:
+def make_zip(build_dir: Path, zip_path: Path, folder: str, executables: list[str]) -> None:
     """
     Zips `build_dir` with its files inside one folder, `folder`, so unzipping gives players a folder named
     with the game and version rather than loose files.

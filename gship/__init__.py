@@ -8,6 +8,6 @@ A build script written in Python can write the build manifest directly, and catc
     from gship.manifest import write_manifest
 """
 
-from .tools import ConfigError, GshipError, ManifestError, ShipError
+from .errors import ConfigError, GshipError, ManifestError, ShipError
 
 __all__ = ["ConfigError", "GshipError", "ManifestError", "ShipError"]

@@ -7,8 +7,8 @@ with write_manifest() from a Python build, or `gship manifest` from anything els
       "manifest_version": 1,
       "version": "1.1.0",
       "stage": "Alpha Demo",
-      "builds": { "windows": "windows/cultgame", "linux": "linux/cultgame" },
-      "built_at": "2026-11-02T10:14:00",
+      "builds": { "windows": "../export/windows", "linux": "../export/linux" },
+      "built_at": "2026-11-02T10:14:00+00:00",
       "commit": "3ca7c646"
     }
 
@@ -28,7 +28,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .tools import ManifestError, warn
+from .console import warn
+from .errors import ManifestError
 
 MANIFEST_VERSION = 1  # the manifest layout this gship writes, and the newest it reads
 
@@ -38,7 +39,7 @@ class Manifest:
     path: Path
     version: str
     stage: str
-    builds: dict  # platform -> build folder
+    builds: dict[str, Path]  # platform -> build folder
     built_at: str | None
     commit: str | None
 
@@ -90,11 +91,17 @@ def current_commit(folder: Path) -> str | None:
     return commit
 
 
-def write_manifest(path: Path, version: str, builds: dict, stage: str = "", commit: str | None = None) -> None:
+def check_build_folder(platform: str, build_dir: Path) -> None:
+    if not build_dir.is_dir() or not any(build_dir.iterdir()):
+        raise ManifestError(f"The {platform} build folder {build_dir} is missing or empty. Build the game again.")
+
+
+def write_manifest(path: Path, version: str, builds: dict[str, Path | str], stage: str = "",
+                   commit: str | None = None) -> Manifest:
     """
-    Writes the build manifest at `path`. `builds` maps each platform to its build folder; they're stored
-    relative to the manifest. `commit` defaults to the git commit the manifest's folder is at.
-    "built_at" is now.
+    Writes the build manifest at `path`, and returns it as read back. `builds` maps each platform to its
+    build folder; they're stored relative to the manifest. `commit` defaults to the git commit the
+    manifest's folder is at. "built_at" is now, with this computer's time zone.
     """
     if not str(version).strip():
         raise ManifestError("The build manifest needs a version.")
@@ -104,8 +111,7 @@ def write_manifest(path: Path, version: str, builds: dict, stage: str = "", comm
     relative_builds = {}
     for platform, folder in builds.items():
         build_dir = Path(folder).resolve()
-        if not build_dir.is_dir() or not any(build_dir.iterdir()):
-            raise ManifestError(f"The {platform} build folder {build_dir} is missing or empty.")
+        check_build_folder(platform, build_dir)
         try:
             relative_builds[platform] = Path(os.path.relpath(build_dir, path.resolve().parent)).as_posix()
         except ValueError:
@@ -116,12 +122,15 @@ def write_manifest(path: Path, version: str, builds: dict, stage: str = "", comm
         commit = current_commit(path.parent)
         if commit and commit.endswith("-dirty"):
             warn("Uncommitted changes in the repo - this build won't match any commit exactly.")
-    manifest = {"manifest_version": MANIFEST_VERSION, "version": str(version).strip(), "stage": stage, "builds": relative_builds,
-                "built_at": datetime.datetime.now().isoformat(timespec="seconds"), "commit": commit}
+    manifest = {"manifest_version": MANIFEST_VERSION, "version": str(version).strip(), "stage": stage,
+                "builds": relative_builds,
+                "built_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "commit": commit}
     path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return load_manifest(path)
 
 
 def load_manifest(path: Path) -> Manifest:
+    """The build manifest at `path`, checked: its builds must still be there."""
     if not path.is_file():
         raise ManifestError(f"No build manifest at {path}, where [game] manifest in the game's config points. "
                             "Build the game first - your build writes it when it succeeds (`gship manifest`).")
@@ -148,9 +157,7 @@ def load_manifest(path: Path) -> Manifest:
     builds = {}
     for platform, folder in data["builds"].items():
         build_dir = (path.parent / folder).resolve()
-        if not build_dir.is_dir() or not any(build_dir.iterdir()):
-            raise ManifestError(f"The {platform} build folder {build_dir} is missing or empty. "
-                                "Build the game again.")
+        check_build_folder(platform, build_dir)
         builds[platform] = build_dir
 
     return Manifest(path=path, version=str(data["version"]), stage=data.get("stage") or "", builds=builds,

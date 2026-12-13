@@ -26,7 +26,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath, Path
 
-from .tools import ConfigError, warn
+from .console import warn
+from .errors import ConfigError
 
 CONFIG_NAME = "gship-config.toml"
 OVERRIDE_NAME = "gship-uploadTools-override.toml"
@@ -91,19 +92,20 @@ def unset(value) -> bool:
     return value in (None, "", {}, [])
 
 
-def missing_settings(table: dict, known: dict) -> list:
+def missing_settings(table: dict, known: dict[str, Setting]) -> list[str]:
     """The required settings `table` doesn't set."""
     return [name for name, setting in known.items() if setting.required and unset(table.get(name))]
 
 
-def missing_message(table_name: str, known: dict, missing: list) -> str:
+def missing_message(file_name: str, table_name: str, known: dict[str, Setting], missing: list[str]) -> str:
     """Says which required settings aren't set, and how they're written."""
     examples = "; ".join(known[name].example for name in missing)
     names = ", ".join(missing)
-    return f"[{table_name}] {names} {'is' if len(missing) == 1 else 'are'}n't set in {CONFIG_NAME}, e.g. {examples}"
+    return f"[{table_name}] {names} {'is' if len(missing) == 1 else 'are'}n't set in {file_name}, e.g. {examples}"
 
 
-def check_table(path: Path, table_name: str, table: dict, known: dict, elsewhere: tuple = ()) -> None:
+def check_table(path: Path, table_name: str, table: dict, known: dict[str, Setting],
+                elsewhere: tuple[str, ...] = ()) -> None:
     """
     Checks each setting of a table in the game's config against `known`, what its settings must be: one of
     the wrong kind is an error, and one gship doesn't know is warned about. `elsewhere` are its settings
@@ -127,12 +129,12 @@ class Config:
     manifest_path: Path
     work_dir: Path
     # Per platform, the files in its build that must be executable (paths inside the build folder)
-    executables: dict = field(default_factory=dict)
+    executables: dict[str, list[str]] = field(default_factory=dict)
     # Each store's table from the game's config, plus its upload tool settings
-    stores: dict = field(default_factory=dict)
+    stores: dict[str, dict] = field(default_factory=dict)
     # [ship]: what `gship ship` ships when not told which stores or platforms. Empty means all of them.
-    default_stores: list = field(default_factory=list)
-    default_platforms: list = field(default_factory=list)
+    default_stores: list[str] = field(default_factory=list)
+    default_platforms: list[str] = field(default_factory=list)
 
     def store(self, key: str) -> dict:
         return self.stores.get(key, {})
@@ -198,12 +200,12 @@ def read_toml(path: Path) -> dict:
         raise ConfigError(f"{path} isn't valid TOML: {error}")
 
 
-def upload_tool_keys(store) -> tuple:
+def upload_tool_keys(store) -> tuple[str, ...]:
     """The settings of a store that belong in uploadTools.toml rather than the game's config."""
     return (*store.upload_tool_paths, *store.upload_tool_secrets)
 
 
-def read_upload_tools(path: Path, stores: dict) -> dict:
+def read_upload_tools(path: Path, stores: dict[str, type]) -> dict[str, dict]:
     """
     uploadTools.toml, or a game's override of it: each store's upload tool settings, with tool paths made
     absolute (relative ones are relative to the file). Fails on anything that isn't an upload tool setting.
@@ -240,7 +242,7 @@ def manifest_location(path: Path, game: dict) -> Path:
     return (path.parent / game["manifest"]).resolve()
 
 
-def load_config(path: Path, stores: dict) -> Config:
+def load_config(path: Path, stores: dict[str, type]) -> Config:
     """
     The game's config at `path`, checked, with each store's upload tool settings from uploadTools.toml and
     the game's override of it. `stores` maps each store's table name to its Store class. A store's required
@@ -267,7 +269,7 @@ def load_config(path: Path, stores: dict) -> Config:
     check_table(path, "game", game, GAME_SETTINGS)
     missing = missing_settings(game, GAME_SETTINGS)
     if missing:
-        raise ConfigError(missing_message("game", GAME_SETTINGS, missing))
+        raise ConfigError(missing_message(path.name, "game", GAME_SETTINGS, missing))
     manifest_path = manifest_location(path, game)
     # Each executable as it appears in a zip: forward slashes, no leading "./"
     executables = {platform: [PurePosixPath(name.replace("\\", "/")).as_posix() for name in names]

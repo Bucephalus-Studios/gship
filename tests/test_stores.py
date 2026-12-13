@@ -64,9 +64,10 @@ def test_steam_build_scripts(make_game, fake_tools):
     assert re.search(r'"FileExclusion"\s+"\*\.pdb"', depot)
 
 
-def test_steam_build_scripts_refuse_double_quotes():
-    with pytest.raises(ShipError, match="double quotes"):
-        vdf_string('My "Game"')
+def test_steam_build_scripts_refuse_double_quotes_and_backslashes():
+    for value in ('My "Game"', "bin\\*.pdb"):
+        with pytest.raises(ShipError, match="double quotes or backslashes"):
+            vdf_string(value)
 
 
 def test_steam_ship(make_game, fake_tools):
