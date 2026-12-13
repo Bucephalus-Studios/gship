@@ -26,6 +26,7 @@ def test_round_trip(tmp_path):
     write_manifest(path, " 1.2.0 ", {"windows": windows}, stage="Alpha Demo", commit="abc1234")
 
     data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["manifest_version"] == 1
     assert data["version"] == "1.2.0"
     assert data["stage"] == "Alpha Demo"
     assert data["builds"] == {"windows": "../export/windows"}  # relative to the manifest
@@ -75,14 +76,27 @@ def test_load_a_missing_manifest(tmp_path):
 
 @pytest.mark.parametrize("text, problem", [
     ("{not json", "isn't valid JSON"),
+    ("[1, 2]", "should be a JSON object"),
     ('{"builds": {"linux": "linux"}}', 'no "version"'),
     ('{"version": "1.0.0"}', 'no "builds"'),
+    ('{"manifest_version": "1", "version": "1.0.0", "builds": {"linux": "linux"}}', "should be a whole number"),
+    ('{"manifest_version": 2, "version": "1.0.0", "builds": {"linux": "linux"}}',
+     "manifest_version 2, from a newer gship than this one, which reads up to 1. Update gship"),
 ])
 def test_load_a_broken_manifest(tmp_path, text, problem):
+    make_build(tmp_path / "linux")
     path = tmp_path / "build-manifest.json"
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ManifestError, match=problem):
         load_manifest(path)
+
+
+def test_a_manifest_without_a_manifest_version_is_version_1(tmp_path):
+    """Manifests written before manifest_version existed still load."""
+    make_build(tmp_path / "linux")
+    path = tmp_path / "build-manifest.json"
+    path.write_text('{"version": "1.0.0", "builds": {"linux": "linux"}}', encoding="utf-8")
+    assert load_manifest(path).version == "1.0.0"
 
 
 def test_load_notices_a_build_deleted_since(tmp_path):

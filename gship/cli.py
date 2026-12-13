@@ -179,22 +179,28 @@ def ship_command(args: argparse.Namespace) -> None:
         return
 
     # ── Ship ──────────────────────────────────────────────────────────────────
-    results = {}
-    for store in ready:
+    results = []  # (store title, what happened, lines to show under it)
+    for index, store in enumerate(ready):
         section(store.title)
         try:
-            results[store.title] = (True, store.ship(ctx))
+            results.append((store.title, "shipped", store.ship(ctx)))
         except ShipError as error:
-            results[store.title] = (False, [str(error)])
+            results.append((store.title, "FAILED", [str(error)]))
+        except KeyboardInterrupt:
+            # Ctrl-C reaches the store's tool too, so it stops; say what did and didn't ship
+            results.append((store.title, "STOPPED (Ctrl-C)",
+                            ["Some of it may have been uploaded. Check the store before shipping again."]))
+            results += [(later.title, "not shipped (Ctrl-C)", []) for later in ready[index + 1:]]
+            break
 
     section("Summary")
-    for store_title, (succeeded, lines) in results.items():
-        print(f"{store_title}: {'shipped' if succeeded else 'FAILED'}")
+    for store_title, outcome, lines in results:
+        print(f"{store_title}: {outcome}")
         for line in lines:
             print(f"  {line}")
     for store in problems:
         print(f"{store.title}: not shipped (see the problem above)")
-    if problems or not all(succeeded for succeeded, _ in results.values()):
+    if problems or any(outcome != "shipped" for _, outcome, _ in results):
         sys.exit(1)
 
 
@@ -297,3 +303,6 @@ def main(argv: list[str] | None = None) -> None:
     except GshipError as error:
         print(f"\nError: {error}", file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt:  # Ctrl-C before shipping started, e.g. at the question: nothing was uploaded
+        print("\nCancelled.")
+        sys.exit(130)  # the usual exit code for Ctrl-C

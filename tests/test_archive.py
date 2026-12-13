@@ -1,5 +1,6 @@
 """The zips gship makes for itch.io and Game Jolt."""
 
+import os
 import sys
 import zipfile
 
@@ -29,6 +30,18 @@ def test_files_sit_in_one_folder_named_with_the_release(tmp_path):
     assert entries["MyGame Demo 1.2.0/mygame"].create_system == 3
     assert permissions(entries["MyGame Demo 1.2.0/mygame"]) == 0o755
     assert permissions(entries["MyGame Demo 1.2.0/data/level1.dat"]) & 0o111 == 0
+
+
+def test_files_dated_before_1980_are_zipped(tmp_path):
+    """Zips can't hold dates before 1980; such a file is zipped dated 1980 rather than failing."""
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "old.dat").write_text("old", encoding="utf-8")
+    os.utime(build / "old.dat", (86400, 86400))  # 2 January 1970
+    zip_path = tmp_path / "MyGame.zip"
+    make_zip(build, zip_path, "MyGame", executables=[])
+    with zipfile.ZipFile(zip_path) as archive:
+        assert archive.getinfo("MyGame/old.dat").date_time[0] == 1980
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows files have no Unix permissions to keep")

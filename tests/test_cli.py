@@ -4,10 +4,11 @@ import json
 
 import pytest
 
+import gship.tools
 from gship.cli import main
 from gship.config import CONFIG_NAME, load_config, read_upload_tools
 from gship.stores import STORES
-from helpers import GAME, GOG, ITCH, STEAM
+from helpers import GAME, GAMEJOLT, GOG, ITCH, STEAM
 
 
 def answer(monkeypatch, reply: str) -> None:
@@ -143,6 +144,40 @@ def test_ship_problems(make_game, fake_tools, monkeypatch, capsys, config, argum
     monkeypatch.chdir(make_game(config))
     fails(["ship", *arguments])
     assert problem in capsys.readouterr().err
+    assert fake_tools.calls() == []
+
+
+def test_ctrl_c_mid_ship_still_sums_up(make_game, fake_tools, monkeypatch, capsys):
+    """Ctrl-C while itch.io uploads: Steam's already shipped, itch.io's stopped, Game Jolt's never started."""
+    monkeypatch.chdir(make_game(GAME + STEAM + ITCH + GAMEJOLT))
+    answer(monkeypatch, "y")
+    run_tool = gship.tools.run_tool
+
+    def ctrl_c_during_butler(command):
+        if "push" in command.arguments:
+            raise KeyboardInterrupt
+        return run_tool(command)
+    monkeypatch.setattr("gship.tools.run_tool", ctrl_c_during_butler)
+
+    fails(["ship"])
+    assert len(fake_tools.calls("steamcmd")) == 1
+    assert fake_tools.calls("gjpush") == []
+    summary = capsys.readouterr().out.split("Summary")[1]
+    assert "Steam: shipped" in summary
+    assert "itch.io: STOPPED (Ctrl-C)" in summary and "Check the store before shipping again" in summary
+    assert "Game Jolt: not shipped (Ctrl-C)" in summary
+
+
+def test_ctrl_c_at_the_question_cancels(make_game, fake_tools, monkeypatch, capsys):
+    monkeypatch.chdir(make_game(GAME + ITCH))
+
+    def ctrl_c(question):
+        raise KeyboardInterrupt
+    monkeypatch.setattr("builtins.input", ctrl_c)
+    with pytest.raises(SystemExit) as stopped:
+        main(["ship"])
+    assert stopped.value.code == 130
+    assert "Cancelled." in capsys.readouterr().out
     assert fake_tools.calls() == []
 
 

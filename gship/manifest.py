@@ -4,6 +4,7 @@ between a game's build scripts and gship, written fresh by the build every time 
 with write_manifest() from a Python build, or `gship manifest` from anything else:
 
     {
+      "manifest_version": 1,
       "version": "1.1.0",
       "stage": "Alpha Demo",
       "builds": { "windows": "windows/cultgame", "linux": "linux/cultgame" },
@@ -13,6 +14,10 @@ with write_manifest() from a Python build, or `gship manifest` from anything els
 
 "stage" is optional (leave it out or empty for a full release), as are "built_at" and "commit", which are
 only shown before shipping. "builds" maps each platform to its build folder, relative to the manifest.
+
+"version" is the game's. "manifest_version" is the version of this file's layout, so a later gship can
+change it and still read older manifests; a manifest without one is version 1. A gship reading a newer
+manifest_version than it knows says to update gship.
 """
 
 import datetime
@@ -24,6 +29,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .tools import ManifestError, warn
+
+MANIFEST_VERSION = 1  # the manifest layout this gship writes, and the newest it reads
 
 
 @dataclass(frozen=True)
@@ -109,7 +116,7 @@ def write_manifest(path: Path, version: str, builds: dict, stage: str = "", comm
         commit = current_commit(path.parent)
         if commit and commit.endswith("-dirty"):
             warn("Uncommitted changes in the repo - this build won't match any commit exactly.")
-    manifest = {"version": str(version).strip(), "stage": stage, "builds": relative_builds,
+    manifest = {"manifest_version": MANIFEST_VERSION, "version": str(version).strip(), "stage": stage, "builds": relative_builds,
                 "built_at": datetime.datetime.now().isoformat(timespec="seconds"), "commit": commit}
     path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -122,6 +129,16 @@ def load_manifest(path: Path) -> Manifest:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise ManifestError(f"{path} isn't valid JSON: {error}")
+    if not isinstance(data, dict):
+        raise ManifestError(f"{path} isn't a build manifest: it should be a JSON object, {{ ... }}.")
+
+    manifest_version = data.get("manifest_version", 1)
+    if not isinstance(manifest_version, int) or isinstance(manifest_version, bool) or manifest_version < 1:
+        raise ManifestError(f"{path} has \"manifest_version\": {json.dumps(manifest_version)}, which should be "
+                            "a whole number, e.g. 1.")
+    if manifest_version > MANIFEST_VERSION:
+        raise ManifestError(f"{path} is manifest_version {manifest_version}, from a newer gship than this one, "
+                            f"which reads up to {MANIFEST_VERSION}. Update gship: pip install --upgrade gship")
 
     if not data.get("version"):
         raise ManifestError(f"{path} has no \"version\".")

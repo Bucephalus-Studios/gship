@@ -26,7 +26,8 @@ def make_zip(build_dir: Path, zip_path: Path, folder: str, executables: list) ->
             mode = 0o644 if IS_WINDOWS else stat.S_IMODE(path.stat().st_mode)
             if relative_name in executables:
                 mode |= 0o111
-            entry = zipfile.ZipInfo.from_file(path, f"{folder}/{relative_name}")
+            # Zips can't hold dates before 1980: files dated earlier (e.g. by some build tools) get 1980
+            entry = zipfile.ZipInfo.from_file(path, f"{folder}/{relative_name}", strict_timestamps=False)
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.create_system = 3  # Unix, so the permissions are read
             entry.external_attr = (stat.S_IFREG | mode) << 16
