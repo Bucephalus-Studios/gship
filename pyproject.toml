@@ -25,6 +25,10 @@ classifiers = [
 dependencies = []
 
 [project.urls]
+Homepage = "https://github.com/Bucephalus-Studios/gship"
+Source = "https://github.com/Bucephalus-Studios/gship"
+Issues = "https://github.com/Bucephalus-Studios/gship/issues"
+Changelog = "https://github.com/Bucephalus-Studios/gship/releases"
 Funding = "https://ko-fi.com/bucephalus_studios"
 
 [project.scripts]
