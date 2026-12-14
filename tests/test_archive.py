@@ -45,18 +45,19 @@ def test_files_dated_before_1980_are_zipped(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows files have no Unix permissions to keep")
-def test_files_keep_their_own_permissions(tmp_path):
+def test_files_are_zipped_as_executable_or_not(tmp_path):
+    """Only 755 or 644, so the zip doesn't depend on this computer's umask (e.g. 002 making files 775)."""
     build = tmp_path / "build"
     build.mkdir()
-    for name, mode in (("tool.sh", 0o755), ("readme.txt", 0o644), ("private.cfg", 0o600)):
+    for name, mode in (("tool.sh", 0o775), ("readme.txt", 0o664), ("private.cfg", 0o600)):
         (build / name).write_text(name, encoding="utf-8")
         (build / name).chmod(mode)
     zip_path = tmp_path / "MyGame.zip"
-    make_zip(build, zip_path, "MyGame", executables=[])  # none listed: each file keeps its own
+    make_zip(build, zip_path, "MyGame", executables=[])  # none listed: executable as on disk
 
     with zipfile.ZipFile(zip_path) as archive:
         modes = {info.filename: permissions(info) for info in archive.infolist()}
-    assert modes == {"MyGame/tool.sh": 0o755, "MyGame/readme.txt": 0o644, "MyGame/private.cfg": 0o600}
+    assert modes == {"MyGame/tool.sh": 0o755, "MyGame/readme.txt": 0o644, "MyGame/private.cfg": 0o644}
 
 
 def test_zip_names_spell_platforms_properly(make_game):

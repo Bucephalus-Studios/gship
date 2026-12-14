@@ -13,9 +13,10 @@ def make_zip(build_dir: Path, zip_path: Path, folder: str, executables: list[str
     Zips `build_dir` with its files inside one folder, `folder`, so unzipping gives players a folder named
     with the game and version rather than loose files.
 
-    Each file keeps its Unix permissions, which unzip and butler restore. Files on Windows have none, so
-    they're zipped as ordinary files - except `executables` (paths inside the build), which are always
-    marked executable, so a Linux build zipped on Windows still runs.
+    Each file is zipped as executable (755) or not (644), which unzip and butler restore: executable if
+    it is on this computer, or it's one of `executables` (paths inside the build). Files on Windows have
+    no such permission, so listing them is how a Linux build zipped on Windows still runs. Only those two
+    modes are used, so the zip is the same whatever this computer's umask is.
     """
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -23,9 +24,8 @@ def make_zip(build_dir: Path, zip_path: Path, folder: str, executables: list[str
             if not path.is_file():
                 continue
             relative_name = path.relative_to(build_dir).as_posix()
-            mode = 0o644 if IS_WINDOWS else stat.S_IMODE(path.stat().st_mode)
-            if relative_name in executables:
-                mode |= 0o111
+            executable = relative_name in executables or (not IS_WINDOWS and path.stat().st_mode & 0o111)
+            mode = 0o755 if executable else 0o644
             # Zips can't hold dates before 1980: files dated earlier (e.g. by some build tools) get 1980
             entry = zipfile.ZipInfo.from_file(path, f"{folder}/{relative_name}", strict_timestamps=False)
             entry.compress_type = zipfile.ZIP_DEFLATED

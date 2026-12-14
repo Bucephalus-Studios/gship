@@ -5,7 +5,7 @@
 # `gship ship` ships to every store that has one.
 #
 # Upload tool paths and API keys never go here. They go in gship's own uploadTools.toml, shared by
-# all your games (`gship upload-tools` shows where it is). To change one for this game only, put
+# all your games (`gship setup-tools` shows where it is). To change one for this game only, put
 # it in gship-uploadTools-override.toml beside this file, and git-ignore that file.
 
 [game]

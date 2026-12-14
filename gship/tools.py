@@ -41,7 +41,7 @@ def run_tool(command: ToolCommand) -> bool:
 
 class ToolNotFound(ShipError):
     """A store's tool isn't where gship looked. `brief` says what's wrong in a few words, for
-    `gship upload-tools`' list; the message also says how to fix it."""
+    `gship setup-tools`' list; the message also says how to fix it."""
 
     def __init__(self, message: str, brief: str):
         super().__init__(message)
@@ -62,7 +62,7 @@ def find_program(description: str, configured: str | None, setting: str, env_var
     else:
         found = next(filter(None, map(shutil.which, path_names)), None)
         if not found:
-            raise ToolNotFound(f"{description} not found. Set {setting} in uploadTools.toml (`gship upload-tools` "
+            raise ToolNotFound(f"{description} not found. Set {setting} in uploadTools.toml (`gship setup-tools` "
                                f"shows where it is) or {env_var}, or put {path_names[0]} on your PATH.",
                                f"not found - set {setting} or {env_var}, or put {path_names[0]} on your PATH")
         program, source = Path(found), "your PATH"

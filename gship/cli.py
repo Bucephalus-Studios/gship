@@ -1,9 +1,9 @@
 """
 The `gship` command:
 
-    gship                 inside a game's folder: the same as `gship ship`
+    gship [options]       inside a game's folder: the same as `gship ship [options]`
     gship init            makes a gship-config.toml for your game, in this folder
-    gship upload-tools    makes or shows uploadTools.toml, and which upload tools gship finds
+    gship setup-tools     makes or shows uploadTools.toml, and which upload tools gship finds
     gship manifest ...    writes the build manifest, as the last step of your game's build
     gship ship ...        ships the build to the stores in your game's config
 
@@ -14,6 +14,7 @@ never holds up the others - and sums up at the end.
 
 import argparse
 import os
+import re
 import sys
 from importlib import metadata, resources
 from pathlib import Path
@@ -53,17 +54,33 @@ def init_command(args: argparse.Namespace) -> None:
     print(f"Git-ignore {OVERRIDE_NAME} and gship's work folder (see [game] work_dir).")
 
 
-# ── gship upload-tools ────────────────────────────────────────────────────────
+# ── gship setup-tools ─────────────────────────────────────────────────────────
 
-def upload_tools_command(args: argparse.Namespace) -> None:
+def hide_secrets(text: str) -> str:
+    """uploadTools.toml as it's shown, with the value of every secret setting (API keys, tokens) hidden, so
+    it's safe to show while streaming or in a build server's logs."""
+    names = "|".join(sorted({name for store in STORES.values() for name in store.upload_tool_secrets}))
+    return re.sub(rf'^(\s*(?:{names})\s*=\s*)(["\']).+?\2', r"\1\2(hidden)\2", text, flags=re.MULTILINE)
+
+
+def setup_tools_command(args: argparse.Namespace) -> None:
     path = upload_tools_path()
     if path.exists():
-        print(f"gship's upload tools: {path}")
+        print(f"Your tools file is already set up at {path}")
+        print("Delete it to make a fresh one with `gship setup-tools`.")
+        print()
+        print(hide_secrets(path.read_text(encoding="utf-8")).rstrip())
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(template("uploadTools.toml"), encoding="utf-8")
-        print(f"Made {path}")
-        print("Fill in where each store's upload tool is on this computer.")
+        print(f"Made your tools file: {path}")
+        print()
+        print("Next:")
+        print("  1. Download the upload tool of each store you ship to "
+              "(where to get each: https://github.com/Bucephalus-Studios/gship#steam).")
+        print("  2. Open the file above and fill in where each tool is. Its comments explain each setting.")
+        print("  3. Run `gship setup-tools` again to check gship finds them.")
+        print("It's shared by all your games on this computer. Never commit it: it can hold API keys.")
     settings = read_upload_tools(path, STORES)
 
     # Inside a game's folder, show what that game would use, its override included
@@ -75,6 +92,7 @@ def upload_tools_command(args: argparse.Namespace) -> None:
             settings[key] = {**settings.get(key, {}), **table}
 
     print()
+    print("The upload tools gship finds:")
     for key, store in STORES.items():
         try:
             print(f"  {store.title} ({store.tool}): {store().find_tool(settings.get(key, {}))}")
@@ -250,9 +268,9 @@ def make_parser() -> argparse.ArgumentParser:
                          help="where to make it (default: this folder)")
     command.set_defaults(handler=init_command)
 
-    command = commands.add_parser("upload-tools",
+    command = commands.add_parser("setup-tools",
                                   help="make or show uploadTools.toml, and which upload tools gship finds")
-    command.set_defaults(handler=upload_tools_command)
+    command.set_defaults(handler=setup_tools_command)
 
     command = commands.add_parser("manifest", help="write the build manifest, at the end of your game's build")
     command.add_argument("--build", action="append", required=True, metavar="PLATFORM=FOLDER",
@@ -293,6 +311,10 @@ def main(argv: list[str] | None = None) -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
     parser = make_parser()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    # `gship -y`, `gship --dry-run`...: gship's own options aside, options with no command are ship's
+    if argv and argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version"):
+        argv.insert(0, "ship")
     args = parser.parse_args(argv)
     if not hasattr(args, "handler"):
         # Bare `gship`: ship, inside a game's folder; anywhere else, say how to start

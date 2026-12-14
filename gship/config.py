@@ -5,7 +5,7 @@ Finds and reads gship's three settings files:
   each store. In the game's repo, written by hand and committed. Found by looking in the current folder,
   then each folder above it, stopping at the repo root.
 - uploadTools.toml: gship's own file, one per computer - where each store's upload tool is and the
-  keys they sign in with, shared by every game. `gship upload-tools` makes it and says where it is.
+  keys they sign in with, shared by every game. `gship setup-tools` makes it and says where it is.
 - gship-uploadTools-override.toml: optional, beside a game's config and git-ignored - uploadTools.toml
   settings for that game only, e.g. a different itch.io account's API key.
 
@@ -285,7 +285,7 @@ def load_config(path: Path, stores: dict[str, type]) -> Config:
         if misplaced:
             raise ConfigError(f"[{key}] {', '.join(misplaced)} is set in {path}, but it's an upload tool "
                               f"setting, which must never be committed. Put it in {UPLOAD_TOOLS_NAME} "
-                              "(`gship upload-tools` shows where) or, for this game only, in "
+                              "(`gship setup-tools` shows where) or, for this game only, in "
                               f"{OVERRIDE_NAME} beside the config, git-ignored.")
         store_settings[key] = {**table, **upload_tools.get(key, {}), **override.get(key, {})}
 

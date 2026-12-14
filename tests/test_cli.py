@@ -1,4 +1,4 @@
-"""The `gship` command, run as a user would: init, upload-tools, manifest, and ship."""
+"""The `gship` command, run as a user would: init, setup-tools, manifest, and ship."""
 
 import json
 
@@ -23,7 +23,7 @@ def fails(argv: list[str]) -> None:
     assert stopped.value.code == 1
 
 
-# ── gship init / upload-tools ─────────────────────────────────────────────────
+# ── gship init / setup-tools ──────────────────────────────────────────────────
 
 def test_init_makes_a_config_that_loads(tmp_path, capsys):
     main(["init"])
@@ -40,16 +40,31 @@ def test_init_never_overwrites(tmp_path, capsys):
 
 
 def test_upload_tools_makes_its_file_and_lists_the_tools(tmp_path, capsys):
-    main(["upload-tools"])
+    main(["setup-tools"])
     path = tmp_path / "uploadTools.toml"
     assert read_upload_tools(path, STORES) == {key: {} for key in STORES}  # every setting commented out
     output = capsys.readouterr().out
-    assert f"Made {path}" in output
+    assert f"Made your tools file: {path}" in output
+    assert "Never commit it" in output
     for store in STORES.values():
         assert f"{store.title} ({store.tool}):" in output
     # One short line per tool it can't find
     assert "  itch.io (butler): not found - set [itch] butler or GSHIP_BUTLER, or put butler on your PATH\n" \
         in output
+
+
+def test_setup_tools_again_shows_the_file_with_secrets_hidden(tmp_path, capsys):
+    path = tmp_path / "uploadTools.toml"
+    mine = '[itch]\nbutler = "~/butler"\napi_key = "itch-secret"\n\n[gamejolt]\n  token=\'gj-secret\'\n'
+    path.write_text(mine, encoding="utf-8")
+    main(["setup-tools"])
+    output = capsys.readouterr().out
+    assert f"Your tools file is already set up at {path}" in output
+    assert "Delete it to make a fresh one with `gship setup-tools`." in output
+    assert 'butler = "~/butler"' in output
+    assert 'api_key = "(hidden)"' in output and "token='(hidden)'" in output
+    assert "itch-secret" not in output and "gj-secret" not in output
+    assert path.read_text(encoding="utf-8") == mine  # left as it was
 
 
 # ── gship manifest ────────────────────────────────────────────────────────────
@@ -288,6 +303,21 @@ def test_bare_gship_ships_inside_a_game(make_game, fake_tools, monkeypatch, caps
     answer(monkeypatch, "y")
     main([])
     assert len(fake_tools.calls("butler")) == 2
+
+
+def test_bare_gship_takes_ships_options(make_game, fake_tools, monkeypatch):
+    monkeypatch.chdir(make_game(GAME + STEAM + ITCH))
+    never_asked(monkeypatch)
+    main(["-y", "-s", "itch", "-p", "windows"])
+    assert fake_tools.calls("steamcmd") == []
+    assert [call["args"][2] for call in fake_tools.calls("butler")] == ["me/mygame:windows"]
+
+
+def test_bare_gship_dry_run(make_game, fake_tools, monkeypatch, capsys):
+    monkeypatch.chdir(make_game(GAME + ITCH))
+    main(["--dry-run"])
+    assert fake_tools.calls() == []
+    assert "Dry run finished" in capsys.readouterr().out
 
 
 def test_bare_gship_elsewhere_shows_help(fake_tools, monkeypatch, capsys):
