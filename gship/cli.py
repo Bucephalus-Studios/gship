@@ -3,7 +3,7 @@ The `gship` command:
 
     gship [options]       inside a game's folder: the same as `gship ship [options]`
     gship init            makes a gship-config.toml for your game, in this folder
-    gship setup-tools     makes or shows uploadTools.toml, and which upload tools gship finds
+    gship setup-tools     makes or shows tools.toml, and which upload tools gship finds
     gship manifest ...    writes the build manifest, as the last step of your game's build
     gship ship ...        ships the build to the stores in your game's config
 
@@ -57,7 +57,7 @@ def init_command(args: argparse.Namespace) -> None:
 # ── gship setup-tools ─────────────────────────────────────────────────────────
 
 def hide_secrets(text: str) -> str:
-    """uploadTools.toml as it's shown, with the value of every secret setting (API keys, tokens) hidden, so
+    """tools.toml as it's shown, with the value of every secret setting (API keys, tokens) hidden, so
     it's safe to show while streaming or in a build server's logs."""
     names = "|".join(sorted({name for store in STORES.values() for name in store.upload_tool_secrets}))
     return re.sub(rf'^(\s*(?:{names})\s*=\s*)(["\']).+?\2', r"\1\2(hidden)\2", text, flags=re.MULTILINE)
@@ -72,7 +72,7 @@ def setup_tools_command(args: argparse.Namespace) -> None:
         print(hide_secrets(path.read_text(encoding="utf-8")).rstrip())
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(template("uploadTools.toml"), encoding="utf-8")
+        path.write_text(template("tools.toml"), encoding="utf-8")
         print(f"Made your tools file: {path}")
         print()
         print("Next:")
@@ -80,7 +80,7 @@ def setup_tools_command(args: argparse.Namespace) -> None:
               "(where to get each: https://github.com/Bucephalus-Studios/gship#steam).")
         print("  2. Open the file above and fill in where each tool is. Its comments explain each setting.")
         print("  3. Run `gship setup-tools` again to check gship finds them.")
-        print("It's shared by all your games on this computer. Never commit it: it can hold API keys.")
+        print("It's shared by all projects on this computer.")
     settings = read_upload_tools(path, STORES)
 
     # Inside a game's folder, show what that game would use, its override included
@@ -269,7 +269,7 @@ def make_parser() -> argparse.ArgumentParser:
     command.set_defaults(handler=init_command)
 
     command = commands.add_parser("setup-tools",
-                                  help="make or show uploadTools.toml, and which upload tools gship finds")
+                                  help="make or show gship's tools.toml, and which upload tools gship finds")
     command.set_defaults(handler=setup_tools_command)
 
     command = commands.add_parser("manifest", help="write the build manifest, at the end of your game's build")
@@ -332,3 +332,8 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:  # Ctrl-C before shipping started, e.g. at the question: nothing was uploaded
         print("\nCancelled.")
         sys.exit(130)  # the usual exit code for Ctrl-C
+    except BrokenPipeError:
+        # What gship prints stopped being read, e.g. `gship setup-tools | head`: stop quietly, not with a
+        # traceback. Python's own recipe: stdout goes nowhere, so flushing it on the way out can't fail again.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)

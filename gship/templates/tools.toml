@@ -1,5 +1,5 @@
 # gship's upload tools: where each store's upload tool is on this computer, and the keys they
-# sign in with. Shared by every game you ship from this computer. Never commit it to a repo.
+# sign in with. Shared by every game you ship from this computer.
 #
 # Fill in the tools of the stores you ship to, and leave the rest as they are. Then run
 # `gship setup-tools` again to check gship finds them. To start over, delete this file and run
@@ -12,7 +12,7 @@
 # Each tool is found from, in order:
 #   1. its environment variable: GSHIP_STEAMCMD, GSHIP_BUTLER,
 #      GSHIP_GOG_PIPELINE_BUILDER or GSHIP_GJPUSH
-#   2. a game's gship-uploadTools-override.toml, beside its gship-config.toml, which holds
+#   2. a game's gship-tools-override.toml, beside its gship-config.toml, which holds
 #      these same settings for that game only
 #   3. this file
 #   4. your PATH

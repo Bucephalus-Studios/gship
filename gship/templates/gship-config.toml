@@ -4,9 +4,9 @@
 # Paths are relative to this file. Leave out the table of any store you don't ship to:
 # `gship ship` ships to every store that has one.
 #
-# Upload tool paths and API keys never go here. They go in gship's own uploadTools.toml, shared by
+# Upload tool paths and API keys never go here. They go in gship's own tools.toml, shared by
 # all your games (`gship setup-tools` shows where it is). To change one for this game only, put
-# it in gship-uploadTools-override.toml beside this file, and git-ignore that file.
+# it in gship-tools-override.toml beside this file, and git-ignore that file.
 
 [game]
 name = "MyGame"

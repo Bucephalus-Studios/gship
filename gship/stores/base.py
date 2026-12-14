@@ -22,12 +22,12 @@ class Store(ABC):
     Shipping is split in two: commands() makes what the upload needs (zips, build scripts) and says how its
     tool will be run, and ship() runs it. --dry-run calls only commands(), so it can never upload.
     """
-    key: str = ""    # its table in gship-config.toml and uploadTools.toml, e.g. "steam"
+    key: str = ""    # its table in gship-config.toml and tools.toml, e.g. "steam"
     title: str = ""  # e.g. "Steam"
     tool: str = ""   # its upload tool, e.g. "steamcmd"
     # Its settings in the game's config: what each must be, and whether it's required
     config_settings: dict[str, Setting] = {}
-    # Its settings that go in uploadTools.toml (or a game's override of it), never in the game's config:
+    # Its settings that go in tools.toml (or a game's override of it), never in the game's config:
     # paths to its tool, and keys the tool signs in with
     upload_tool_paths: tuple[str, ...] = ()
     upload_tool_secrets: tuple[str, ...] = ()

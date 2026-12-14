@@ -4,13 +4,13 @@ Finds and reads gship's three settings files:
 - gship-config.toml: the game's config - what it is, where its build manifest is, and its ids on
   each store. In the game's repo, written by hand and committed. Found by looking in the current folder,
   then each folder above it, stopping at the repo root.
-- uploadTools.toml: gship's own file, one per computer - where each store's upload tool is and the
+- tools.toml: gship's own file, one per computer - where each store's upload tool is and the
   keys they sign in with, shared by every game. `gship setup-tools` makes it and says where it is.
-- gship-uploadTools-override.toml: optional, beside a game's config and git-ignored - uploadTools.toml
+- gship-tools-override.toml: optional, beside a game's config and git-ignored - tools.toml
   settings for that game only, e.g. a different itch.io account's API key.
 
 A store's settings are its table from the game's config plus its upload tool settings, the override's
-beating uploadTools.toml's. Each kind of setting belongs in only one kind of file, so a misplaced one is
+beating tools.toml's. Each kind of setting belongs in only one kind of file, so a misplaced one is
 an error rather than silently applied.
 
 Every table's settings are listed once, with what each must be (GAME_SETTINGS, SHIP_SETTINGS, and each
@@ -30,8 +30,8 @@ from .console import warn
 from .errors import ConfigError
 
 CONFIG_NAME = "gship-config.toml"
-OVERRIDE_NAME = "gship-uploadTools-override.toml"
-UPLOAD_TOOLS_NAME = "uploadTools.toml"
+OVERRIDE_NAME = "gship-tools-override.toml"
+TOOLS_NAME = "tools.toml"
 
 
 # ── What each setting must be ─────────────────────────────────────────────────
@@ -145,7 +145,7 @@ class Config:
 
 
 def gship_home() -> Path:
-    """gship's own folder for this user, where uploadTools.toml lives: wherever each OS keeps
+    """gship's own folder for this user, where tools.toml lives: wherever each OS keeps
     programs' settings."""
     if sys.platform == "win32":
         appdata = os.environ.get("APPDATA")
@@ -156,10 +156,10 @@ def gship_home() -> Path:
 
 
 def upload_tools_path() -> Path:
-    """uploadTools.toml: in gship's own folder, or wherever GSHIP_UPLOAD_TOOLS says (e.g. on a
+    """tools.toml: in gship's own folder, or wherever GSHIP_TOOLS says (e.g. on a
     build server)."""
-    configured = os.environ.get("GSHIP_UPLOAD_TOOLS")
-    return Path(configured) if configured else gship_home() / UPLOAD_TOOLS_NAME
+    configured = os.environ.get("GSHIP_TOOLS")
+    return Path(configured) if configured else gship_home() / TOOLS_NAME
 
 
 def find_config(start: Path) -> Path | None:
@@ -201,13 +201,13 @@ def read_toml(path: Path) -> dict:
 
 
 def upload_tool_keys(store) -> tuple[str, ...]:
-    """The settings of a store that belong in uploadTools.toml rather than the game's config."""
+    """The settings of a store that belong in tools.toml rather than the game's config."""
     return (*store.upload_tool_paths, *store.upload_tool_secrets)
 
 
 def read_upload_tools(path: Path, stores: dict[str, type]) -> dict[str, dict]:
     """
-    uploadTools.toml, or a game's override of it: each store's upload tool settings, with tool paths made
+    tools.toml, or a game's override of it: each store's upload tool settings, with tool paths made
     absolute (relative ones are relative to the file). Fails on anything that isn't an upload tool setting.
     """
     if not path.is_file():
@@ -244,7 +244,7 @@ def manifest_location(path: Path, game: dict) -> Path:
 
 def load_config(path: Path, stores: dict[str, type]) -> Config:
     """
-    The game's config at `path`, checked, with each store's upload tool settings from uploadTools.toml and
+    The game's config at `path`, checked, with each store's upload tool settings from tools.toml and
     the game's override of it. `stores` maps each store's table name to its Store class. A store's required
     settings are checked when it's shipped (Store.read_settings), so one unfinished store table doesn't stop
     the others shipping.
@@ -284,7 +284,7 @@ def load_config(path: Path, stores: dict[str, type]) -> Config:
         misplaced = [name for name in table if name in upload_tool_keys(store)]
         if misplaced:
             raise ConfigError(f"[{key}] {', '.join(misplaced)} is set in {path}, but it's an upload tool "
-                              f"setting, which must never be committed. Put it in {UPLOAD_TOOLS_NAME} "
+                              f"setting, which must never be committed. Put it in gship's {TOOLS_NAME} "
                               "(`gship setup-tools` shows where) or, for this game only, in "
                               f"{OVERRIDE_NAME} beside the config, git-ignored.")
         store_settings[key] = {**table, **upload_tools.get(key, {}), **override.get(key, {})}

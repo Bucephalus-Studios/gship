@@ -34,7 +34,7 @@ def test_then_upload_tools_then_the_path(tmp_path, monkeypatch):
 
 
 def test_not_found_says_how_to_point_gship_at_it():
-    with pytest.raises(ToolNotFound, match=r"butler not found\. Set \[itch\] butler in uploadTools.toml.*"
+    with pytest.raises(ToolNotFound, match=r"butler not found\. Set \[itch\] butler in gship's tools.toml.*"
                                            r"GSHIP_BUTLER.*PATH") as error:
         find(None)
     assert isinstance(error.value, ShipError)  # a store that can't ship, not the end of the run
@@ -44,7 +44,7 @@ def test_not_found_says_how_to_point_gship_at_it():
 def test_a_wrong_path_says_where_it_came_from(tmp_path, monkeypatch):
     missing = tmp_path / "no-such-butler"
     with pytest.raises(ToolNotFound, match=r"isn't at .*no-such-butler, where \[itch\] butler points\. Fix "
-                                           r"\[itch\] butler in uploadTools.toml or this game's override"):
+                                           r"\[itch\] butler in gship's tools.toml or this game's override"):
         find(str(missing))
     monkeypatch.setenv("GSHIP_BUTLER", str(missing))
     with pytest.raises(ToolNotFound, match=r"where GSHIP_BUTLER points\. Fix GSHIP_BUTLER in your environment"):

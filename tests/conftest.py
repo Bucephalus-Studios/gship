@@ -1,6 +1,6 @@
 """
 Set-up every test shares. Each test runs in its own temporary folder, with gship's environment variables
-cleared and uploadTools.toml pointed into that folder, so no test reads this computer's real settings or
+cleared and tools.toml pointed into that folder, so no test reads this computer's real settings or
 runs its real store tools.
 """
 
@@ -19,7 +19,7 @@ def isolated(tmp_path, monkeypatch):
     for name in list(os.environ):
         if name.startswith("GSHIP_"):
             monkeypatch.delenv(name)
-    monkeypatch.setenv("GSHIP_UPLOAD_TOOLS", str(tmp_path / "uploadTools.toml"))
+    monkeypatch.setenv("GSHIP_TOOLS", str(tmp_path / "tools.toml"))
     # Tools on this computer's PATH (e.g. a real butler) must never be found
     monkeypatch.setattr("gship.tools.shutil.which", lambda name: None)
     monkeypatch.chdir(tmp_path)
@@ -28,9 +28,9 @@ def isolated(tmp_path, monkeypatch):
 
 @pytest.fixture
 def upload_tools(tmp_path):
-    """Writes uploadTools.toml (the one GSHIP_UPLOAD_TOOLS points at) and returns its path."""
+    """Writes tools.toml (the one GSHIP_TOOLS points at) and returns its path."""
     def write(text: str) -> Path:
-        path = tmp_path / "uploadTools.toml"
+        path = tmp_path / "tools.toml"
         path.write_text(text, encoding="utf-8")
         return path
     return write

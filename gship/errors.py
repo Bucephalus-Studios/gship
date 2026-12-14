@@ -10,7 +10,7 @@ class GshipError(Exception):
 
 
 class ConfigError(GshipError):
-    """A problem with the game's config, uploadTools.toml, or the game's override of it."""
+    """A problem with the game's config, tools.toml, or the game's override of it."""
 
 
 class ManifestError(GshipError):

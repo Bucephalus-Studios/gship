@@ -41,11 +41,11 @@ def test_init_never_overwrites(tmp_path, capsys):
 
 def test_upload_tools_makes_its_file_and_lists_the_tools(tmp_path, capsys):
     main(["setup-tools"])
-    path = tmp_path / "uploadTools.toml"
+    path = tmp_path / "tools.toml"
     assert read_upload_tools(path, STORES) == {key: {} for key in STORES}  # every setting commented out
     output = capsys.readouterr().out
     assert f"Made your tools file: {path}" in output
-    assert "Never commit it" in output
+    assert "shared by all projects" in output
     for store in STORES.values():
         assert f"{store.title} ({store.tool}):" in output
     # One short line per tool it can't find
@@ -54,7 +54,7 @@ def test_upload_tools_makes_its_file_and_lists_the_tools(tmp_path, capsys):
 
 
 def test_setup_tools_again_shows_the_file_with_secrets_hidden(tmp_path, capsys):
-    path = tmp_path / "uploadTools.toml"
+    path = tmp_path / "tools.toml"
     mine = '[itch]\nbutler = "~/butler"\napi_key = "itch-secret"\n\n[gamejolt]\n  token=\'gj-secret\'\n'
     path.write_text(mine, encoding="utf-8")
     main(["setup-tools"])
@@ -326,6 +326,25 @@ def test_bare_gship_elsewhere_shows_help(fake_tools, monkeypatch, capsys):
     assert fake_tools.calls() == []
     output = capsys.readouterr().out
     assert "usage: gship" in output and "gship init" in output
+
+
+def test_output_no_longer_read_stops_quietly(monkeypatch):
+    """E.g. `gship setup-tools | head`: no traceback, and stdout is sent nowhere so exiting can't fail."""
+    def reader_went_away(args):
+        raise BrokenPipeError
+
+    class Stdout:
+        def fileno(self):
+            return 1
+    redirected = []
+    monkeypatch.setattr("gship.cli.setup_tools_command", reader_went_away)
+    monkeypatch.setattr("sys.stdout", Stdout())
+    monkeypatch.setattr("gship.cli.os.open", lambda path, flags: 99)
+    monkeypatch.setattr("gship.cli.os.dup2", lambda source, target: redirected.append((source, target)))
+    with pytest.raises(SystemExit) as stopped:
+        main(["setup-tools"])
+    assert stopped.value.code == 1
+    assert redirected == [(99, 1)]
 
 
 # ── [ship] defaults ───────────────────────────────────────────────────────────

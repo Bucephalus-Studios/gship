@@ -1,4 +1,4 @@
-"""Finding and reading the game's config, uploadTools.toml, and the game's override of it."""
+"""Finding and reading the game's config, tools.toml, and the game's override of it."""
 
 from pathlib import Path
 
@@ -132,7 +132,7 @@ def test_executables_are_written_as_in_the_zip(tmp_path):
     assert config.executables == {"linux": ["mygame", "bin/tool.sh", "launch.sh"]}
 
 
-# ── uploadTools.toml and the game's override of it ────────────────────────────
+# ── tools.toml and the game's override of it ──────────────────────────────────
 
 def test_upload_tool_settings_join_the_store_settings(tmp_path, upload_tools):
     upload_tools('[itch]\nbutler = "programs/butler.exe"\napi_key = "machine-key"\n')
@@ -140,7 +140,7 @@ def test_upload_tool_settings_join_the_store_settings(tmp_path, upload_tools):
     itch = config.store("itch")
     assert itch["project"] == "me/mygame"
     assert itch["api_key"] == "machine-key"
-    # A relative tool path is relative to uploadTools.toml, wherever gship is run from
+    # A relative tool path is relative to tools.toml, wherever gship is run from
     assert itch["butler"] == str((tmp_path / "programs" / "butler.exe").resolve())
 
 
@@ -171,7 +171,7 @@ def test_upload_tools_problems(tmp_path, upload_tools, text, problem):
         load_config(write(tmp_path / CONFIG_NAME, GAME), STORES)
 
 
-# ── Where uploadTools.toml lives ──────────────────────────────────────────────
+# ── Where tools.toml lives ────────────────────────────────────────────────────
 
 def test_gship_home(monkeypatch, tmp_path):
     monkeypatch.setattr("gship.config.sys.platform", "win32")

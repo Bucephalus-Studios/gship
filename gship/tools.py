@@ -52,7 +52,7 @@ def find_program(description: str, configured: str | None, setting: str, env_var
                  path_names: tuple) -> Path:
     """
     Finds a store's tool from, in order: the GSHIP_* environment variable, the path from `setting` (e.g.
-    "[itch] butler") in uploadTools.toml or the game's override of it, then the PATH. Raises ToolNotFound
+    "[itch] butler") in tools.toml or the game's override of it, then the PATH. Raises ToolNotFound
     saying where it looked and how to point gship at it.
     """
     if os.environ.get(env_var):
@@ -62,13 +62,13 @@ def find_program(description: str, configured: str | None, setting: str, env_var
     else:
         found = next(filter(None, map(shutil.which, path_names)), None)
         if not found:
-            raise ToolNotFound(f"{description} not found. Set {setting} in uploadTools.toml (`gship setup-tools` "
+            raise ToolNotFound(f"{description} not found. Set {setting} in gship's tools.toml (`gship setup-tools` "
                                f"shows where it is) or {env_var}, or put {path_names[0]} on your PATH.",
                                f"not found - set {setting} or {env_var}, or put {path_names[0]} on your PATH")
         program, source = Path(found), "your PATH"
 
     if not program.is_file():
-        where = "uploadTools.toml or this game's override of it" if source == setting else "your environment"
+        where = "gship's tools.toml or this game's override of it" if source == setting else "your environment"
         raise ToolNotFound(f"{description} isn't at {program}, where {source} points. Fix {source} in {where}.",
                            f"not at {program}, where {source} points")
     if not IS_WINDOWS and not os.access(program, os.X_OK):
