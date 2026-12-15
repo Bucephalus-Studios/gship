@@ -1,0 +1,139 @@
+# gship's CI, run by GitHub Actions: every push and pull request runs the tests. A push to main whose
+# version (in pyproject.toml) isn't on PyPI yet is a release: once every test passes, it's built,
+# published to PyPI, tagged v<version> and given a GitHub release. So releasing is: bump the version,
+# commit, push.
+#
+# How a workflow is put together:
+#   on:    the events that start it
+#   jobs:  what it does. Each job runs on its own fresh machine (a "runner"), in parallel with the
+#          others unless it `needs` another job to finish first.
+#   steps: a job's commands, in order. `run:` is a shell command; `uses:` is a published action, a
+#          reusable step like "check out the code", pinned to a major version (@v7).
+
+name: CI
+
+on:
+  push:
+    # Branches only: a tag points at a commit that was already tested when it was pushed
+    branches: ["**"]
+  pull_request:
+
+# What the workflow's built-in GitHub token may do, unless a job says otherwise: only read the repo
+permissions:
+  contents: read
+
+jobs:
+  # ── Tests ─────────────────────────────────────────────────────────────────────
+  test:
+    # A matrix runs this job once for each combination: here every OS with every Python
+    strategy:
+      fail-fast: false  # one failing combination doesn't cancel the others
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # macOS runners are scarce on GitHub, and a job that never gets one fails, which would hold up
+        # a release: so macOS tests only the oldest and newest Python
+        include:
+          - { os: macos-latest, python: "3.10" }
+          - { os: macos-latest, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      # pip 25.1+ installs dependency groups (--group)
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e . --group test
+      - run: python -m pytest
+
+  # ── Is this push a release? ───────────────────────────────────────────────────
+  # Only for pushes to main, and only once every test passed (`needs`). PyPI never takes the same
+  # version twice, so a version that's already there means there's nothing to release.
+  check-version:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # What later jobs can read from this one
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          # curl prints 000 if it can't reach PyPI at all; `|| true` lets that reach the check below
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/gship/$version/json" || true)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$status" = 200 ]; then
+            echo "gship $version is already on PyPI: nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 404 ]; then
+            echo "gship $version isn't on PyPI yet: releasing it."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            # Never guess: if PyPI can't be asked, stop rather than maybe release twice
+            echo "::error::PyPI answered HTTP $status for gship $version. Re-run this job when it's back."
+            exit 1
+          fi
+
+  # ── Build ─────────────────────────────────────────────────────────────────────
+  # Built in its own job, so the job that can publish to PyPI runs no build tools at all
+  build:
+    needs: check-version
+    if: needs.check-version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check dist/*
+      # Hands dist/ to the next job, which runs on another machine
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  # ── Publish to PyPI ───────────────────────────────────────────────────────────
+  publish:
+    needs: [check-version, build]
+    runs-on: ubuntu-latest
+    # An environment can make GitHub wait for a person to approve the job (Settings > Environments >
+    # pypi > Required reviewers). PyPI only accepts gship uploads from this workflow in this environment.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/gship/${{ needs.check-version.outputs.version }}/
+    # Only one release at a time, so two pushes close together can't both publish
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    permissions:
+      # Trusted Publishing: GitHub vouches to PyPI that this run is this workflow, in this repo, so no
+      # PyPI token is stored anywhere
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # ── Tag and GitHub release ────────────────────────────────────────────────────
+  github-release:
+    needs: [check-version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # to make the tag and release
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        # Tags the commit that was tested and published, with notes drafted from the commits since the
+        # last release; edit them on GitHub afterwards if needed
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "gship $VERSION" --generate-notes
