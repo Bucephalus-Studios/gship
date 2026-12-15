@@ -227,7 +227,10 @@ def test_a_store_says_which_required_settings_arent_set(make_game, fake_tools):
 
 
 def test_every_store_setting_has_an_example_that_passes_its_own_check():
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        import tomli as tomllib
     for store in (Steam, Itch, Gog, GameJolt):
         for name, setting in store.config_settings.items():
             value = tomllib.loads(setting.example)[name]

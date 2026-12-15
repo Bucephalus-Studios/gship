@@ -255,11 +255,21 @@ def dry_run(ctx: ShipContext, ready: list[Store], problems: list[Store]) -> None
 # ── Arguments ─────────────────────────────────────────────────────────────────
 
 def make_parser() -> argparse.ArgumentParser:
+    # Plain `gship` takes ship's options (see main()), so the help shows both forms and the most used options
     parser = argparse.ArgumentParser(
-        prog="gship", description="Uploads your game's builds to Steam, itch.io, GOG and Game Jolt. "
-                                  "Run `gship` inside your game's folder to ship it.")
+        prog="gship", formatter_class=argparse.RawDescriptionHelpFormatter,
+        usage="%(prog)s [SHIP OPTIONS]    ship the game in this folder (the same as `gship ship`)\n"
+              "       %(prog)s COMMAND ...",
+        description="Uploads your game's builds to Steam, itch.io, GOG and Game Jolt.",
+        epilog="ship options, the most used (all of them: gship ship --help):\n"
+               "  --dry-run          check everything and show what would be uploaded, uploading nothing\n"
+               "  -y, --yes          ship without asking first\n"
+               "  -s STORE ...       ship only to some stores: steam, itch, gog, gamejolt\n"
+               "  -p PLATFORM ...    ship only some of the build's platforms\n\n"
+               "Start with `gship init` in your game's folder. More: https://github.com/Bucephalus-Studios/gship")
     parser.add_argument("--version", action="version", version=f"%(prog)s {installed_version()}")
-    commands = parser.add_subparsers(metavar="COMMAND")
+    # prog: each command's usage starts "gship ship", not with the custom usage above
+    commands = parser.add_subparsers(metavar="COMMAND", prog="gship")
     config_help = (f"the game's {CONFIG_NAME} (default: GSHIP_CONFIG, or the one in this folder or the "
                    "nearest folder above it, up to the repo root)")
 
@@ -288,7 +298,8 @@ def make_parser() -> argparse.ArgumentParser:
     command.add_argument("-c", "--config", type=Path, help=config_help)
     command.set_defaults(handler=manifest_command)
 
-    command = commands.add_parser("ship", help="ship the build to the stores in your game's config")
+    command = commands.add_parser("ship", help="ship the build to the stores in your game's config (what plain "
+                                               "`gship` does)")
     command.add_argument("-c", "--config", type=Path, help=config_help)
     command.add_argument("-s", "--stores", nargs="+", choices=STORES, metavar="STORE",
                          help=f"ship only to these: {', '.join(STORES)} (default: [ship] stores in the config, "

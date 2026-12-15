@@ -21,7 +21,10 @@ likely a typo) is warned about rather than silently ignored.
 
 import os
 import sys
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10: tomli is what became tomllib in 3.11
+    import tomli as tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath, Path

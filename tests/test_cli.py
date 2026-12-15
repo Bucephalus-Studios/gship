@@ -313,6 +313,17 @@ def test_bare_gship_takes_ships_options(make_game, fake_tools, monkeypatch):
     assert [call["args"][2] for call in fake_tools.calls("butler")] == ["me/mygame:windows"]
 
 
+def test_help_shows_ships_options_and_each_commands_usage(capsys):
+    """Plain `gship` takes ship's options, so its help has to say so."""
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    output = capsys.readouterr().out
+    assert "gship [SHIP OPTIONS]" in output and "--dry-run" in output
+    with pytest.raises(SystemExit):
+        main(["ship", "--help"])
+    assert capsys.readouterr().out.startswith("usage: gship ship [-h]")
+
+
 def test_bare_gship_dry_run(make_game, fake_tools, monkeypatch, capsys):
     monkeypatch.chdir(make_game(GAME + ITCH))
     main(["--dry-run"])

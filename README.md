@@ -35,7 +35,8 @@ Ship to Steam, itch.io? (y/N)
   Linux programs stay executable even when zipped on Windows.
 - **Dry runs.** `gship --dry-run` makes everything and shows every command it would run, without
   uploading anything.
-- **No dependencies.** Only Python's standard library. Works on Windows, macOS and Linux.
+- **No dependencies** on Python 3.11 and newer: only Python's standard library (on 3.10, one small TOML
+  reader). Works on Windows, macOS and Linux.
 
 | Store | Upload tool | Status |
 |---|---|---|
@@ -49,7 +50,7 @@ and sign in to them yourself (see each store's section below).
 
 ## Install
 
-gship needs Python 3.11 or newer.
+gship needs Python 3.10 or newer.
 
 ```
 pipx install gship

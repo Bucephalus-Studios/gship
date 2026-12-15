@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gship"
-version = "0.1.0"
+version = "0.1.1"
 description = "Upload your game's builds to Steam, itch.io, GOG and Game Jolt with one command."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 authors = [{ name = "Bucephalus Studios" }]
 keywords = ["gamedev", "steam", "steamworks", "steampipe", "itch.io", "butler", "gog", "game jolt", "deploy"]
 classifiers = [
@@ -21,8 +21,9 @@ classifiers = [
     "Topic :: Games/Entertainment",
     "Topic :: Software Development :: Build Tools",
 ]
-# None, on purpose: gship only needs Python's standard library
-dependencies = []
+# Only Python's standard library, on purpose. Its TOML reader, tomllib, is new in Python 3.11; on 3.10,
+# gship reads TOML with tomli, the library tomllib was made from
+dependencies = ['tomli>=2.0.1; python_version < "3.11"']
 
 [project.urls]
 Homepage = "https://github.com/Bucephalus-Studios/gship"
