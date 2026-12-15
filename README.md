@@ -523,6 +523,9 @@ pip install -e . --group test
 pytest
 ```
 
+[RELEASING.md](https://github.com/Bucephalus-Studios/gship/blob/main/RELEASING.md) explains how a new
+version is released: bump the version, push, and CI publishes it.
+
 | | |
 |---|---|
 | `gship/cli.py` | The `gship` command: check, plan, ask, ship, sum up |
