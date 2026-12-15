@@ -50,14 +50,15 @@ and sign in to them yourself (see each store's section below).
 
 ## Install
 
-gship needs Python 3.10 or newer.
-
 ```
-pipx install gship
+uv tool install gship
 ```
 
-[pipx](https://pipx.pypa.io) installs command-line tools in their own environment. `pip install gship`
-or `uv tool install gship` work too.
+[uv](https://docs.astral.sh/uv/) installs command-line tools in their own environment, so they can't
+clash with anything else on your computer, and it fetches a suitable Python if yours is too old. Update
+gship with `uv tool upgrade gship`.
+
+Or, with Python 3.10 or newer: `pipx install gship`, or `pip install gship`.
 
 ## Quick start
 
